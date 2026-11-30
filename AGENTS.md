@@ -8,8 +8,8 @@ Flask REST API of the vocabulary app: shared and user word lists, quizzes, auth,
 - `make check`: generates `vocabulary_srv/buildinfo.py`, runs flake8 (syntax errors/undefined names fail, other findings are warnings) and pytest; exit code 0 = pass.
 - Dependency rules are the allow-list table "Dependency rules" in `ARCHITECTURE.md`. There is no automatic check, so check imports you add against the table; a change of the table is a contract change.
 - `make test ARGS=<pytest args>`: run single tests, e.g. `make test ARGS=tests/test_srv_demo.py::test_feedback_subscribe`. Use it instead of calling pytest directly, so `PYTHONPATH` is set.
-- `make run`: run the app on localhost:5000 against Postgres on localhost (`scripts/live_test.py`, config `scripts/testconfig.py`). Start the database first with `make run_db` (docker compose, in another terminal).
-- `make build`: (passes the Python version from `pyproject.toml` as build argument) copy `$(VOCABULARY_LIB)/vocabulary` into `tmp/vocabulary` and build the Docker image `vocabulary_srv:snapshot`. `make live_test_docker` also starts the compose stack; `make publish` (CI only) tags and pushes the image.
+- `make run`: run the app on localhost:5000 against Postgres on localhost (`scripts/live_test.py`, config `scripts/testconfig.py`). Start the database first with `make -C ../vocabulary-config up-db` (Postgres from the config repo's compose stack; `make -C ../vocabulary-config down` removes it).
+- `make build`: (passes the Python version from `pyproject.toml` as build argument) copy `$(VOCABULARY_LIB)/vocabulary` into `tmp/vocabulary` and build the Docker image `vocabulary_srv:snapshot`. `make publish` (CI only) tags `vocabulary_srv:snapshot` and pushes it. The compose stack lives in `vocabulary-config`.
 - `make requirements`: regenerate `requirements.txt` from `pyproject.toml` with pip-compile (own `venv-tools/`, existing pins act as constraints).
 
 ## Layout
@@ -19,7 +19,7 @@ Flask REST API of the vocabulary app: shared and user word lists, quizzes, auth,
 - `vocabulary_srv/user.py`: auth routes, guest tokens, trusted-issuer token check (guest and Cognito), `login_required`.
 - `vocabulary_srv/wordcollections.py`: shared word lists read from the metadata YAML and CSV files.
 - `vocabulary_srv/models.py`, `dbmodels.py`, `dbrepository.py`: data classes, SQLAlchemy tables, DB access.
-- `scripts/live_test.py` (`make run`), `scripts/testconfig.py` (local config), `scripts/dockerconfig.py` (config for compose).
+- `scripts/live_test.py` (`make run`), `scripts/testconfig.py` (local config).
 - `tests/`: pytest (`test_srv_demo.py`, `conftest.py` with in-memory SQLite and `TESTING=True`); data in `tests/testdata/`. `tests/contract/` holds the contract tests; agents may change their code (fixtures, helpers, adjustments) as long as every test still checks everything its row in `ARCHITECTURE.md` says, and report each change (see root `AGENTS.md`).
 
 ## Configuration

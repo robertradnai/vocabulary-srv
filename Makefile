@@ -13,11 +13,10 @@ BIN = $(VENV)/bin
 VOCABULARY_LIB ?= ../vocabulary-lib
 export PYTHONPATH := $(abspath $(VOCABULARY_LIB))
 
-PROJECT_DIR = "$(shell pwd )"
 BACKEND_VERSION=0.1.0-SNAPSHOT
 DOCKER_REPOSITORY=
 
-.PHONY: default setup check test run run_db build publish live_test_docker requirements update_version clean
+.PHONY: default setup check test run build publish requirements update_version clean
 
 default: run
 
@@ -41,13 +40,9 @@ check: setup update_version
 test: setup update_version
 	$(BIN)/pytest $(ARGS)
 
-# Runs the app against Postgres on localhost; start it with `make run_db` in another terminal.
+# Runs the app against Postgres on localhost; start it first with `make -C ../vocabulary-config up-db`.
 run: setup update_version
 	$(BIN)/python scripts/live_test.py
-
-run_db:
-	docker compose -p vocabulary down -v
-	docker compose -p vocabulary up vocabulary_db
 
 # pip-compile runs in its own environment: it needs a newer click than requirements.txt pins.
 requirements:
@@ -66,12 +61,8 @@ build: update_version
 	cp -r $(VOCABULARY_LIB)/vocabulary tmp/vocabulary
 	docker build --build-arg PYTHON_VERSION=$(PY_VERSION) -t vocabulary_srv:snapshot -f Dockerfile .
 
-live_test_docker: build
-	docker compose -p vocabulary down -v
-	PROJECT_DIR=$(PROJECT_DIR) docker compose -p vocabulary up
-
 publish:
-	sudo docker tag vocabulary_srv ${DOCKER_REPOSITORY}/vocabulary_srv:${BACKEND_VERSION}
+	sudo docker tag vocabulary_srv:snapshot ${DOCKER_REPOSITORY}/vocabulary_srv:${BACKEND_VERSION}
 	sudo docker push ${DOCKER_REPOSITORY}/vocabulary_srv:${BACKEND_VERSION}
 
 clean:

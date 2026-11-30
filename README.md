@@ -12,7 +12,7 @@ make setup
 The app looks for `config.py` in the current working directory (keys: see `AGENTS.md`;
 example: `scripts/testconfig.py`).
 ```shell script
-make run_db   # Postgres in docker, in a separate terminal
+make -C ../vocabulary-config up-db   # Postgres in docker (config repo), then:
 make run      # app on localhost:5000
 ```
 

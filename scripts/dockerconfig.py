@@ -1,2 +1,0 @@
-SQLALCHEMY_DATABASE_URI = "postgresql://vocabulary_test:vocabulary_test@vocabulary_db/vocabulary_test"
-SECRET_KEY="NzdkYTNmZGMxNmY2NjNhNDRjYzc4NTU2NTFkNDBiMGFkZWQzYjcwOTc0OGUxMTMy"
