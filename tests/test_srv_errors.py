@@ -2,8 +2,8 @@
 
 
 def _guest_headers(client):
-    token = client.post("/auth/register-guest").json["guestJwt"]
-    return {"Guest-Authentication-Token": token}
+    token = client.post("/auth/register-guest").json["token"]
+    return {"Authorization": f"Bearer {token}"}
 
 
 def _clone(client, headers):

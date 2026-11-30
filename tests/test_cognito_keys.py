@@ -60,3 +60,15 @@ def test_failed_first_download_is_retried(in_app, key_file):
         keys.get("a")
     key_file("a")
     assert keys.get("a") is not None
+
+
+def test_entry_without_kid_is_skipped(key_file, in_app):
+    url = key_file("a", "b")
+    data = json.loads(key_file.path.read_text(encoding="utf-8"))
+    del data["keys"][0]["kid"]
+    key_file.path.write_text(json.dumps(data), encoding="utf-8")
+
+    keys = CognitoKeys(url)
+
+    assert keys.get("a") is None
+    assert keys.get("b") is not None

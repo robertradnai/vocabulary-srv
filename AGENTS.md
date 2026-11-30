@@ -16,11 +16,11 @@ Flask REST API of the vocabulary app: shared and user word lists, quizzes, auth,
 
 - `vocabulary_srv/__init__.py`: `create_app`, error handling, CLI command `flask init-db`; imports the generated, gitignored `buildinfo.py`.
 - `vocabulary_srv/routesforquiz.py`: quiz and word-list routes (blueprint).
-- `vocabulary_srv/user.py`: auth routes, guest users, Cognito token check, `login_required`.
+- `vocabulary_srv/user.py`: auth routes, guest tokens, trusted-issuer token check (guest and Cognito), `login_required`.
 - `vocabulary_srv/wordcollections.py`: shared word lists read from the metadata YAML and CSV files.
 - `vocabulary_srv/models.py`, `dbmodels.py`, `dbrepository.py`: data classes, SQLAlchemy tables, DB access.
 - `scripts/live_test.py` (`make run`), `scripts/testconfig.py` (local config), `scripts/dockerconfig.py` (config for compose).
-- `tests/`: pytest (`test_srv_demo.py`, `conftest.py` with in-memory SQLite and `TESTING=True`); data in `tests/testdata/`. `tests/contract/` will hold contract tests later; it is protected, do not edit.
+- `tests/`: pytest (`test_srv_demo.py`, `conftest.py` with in-memory SQLite and `TESTING=True`); data in `tests/testdata/`. `tests/contract/` holds the contract tests; agents may change their code (fixtures, helpers, adjustments) as long as every test still checks everything its row in `ARCHITECTURE.md` says, and report each change (see root `AGENTS.md`).
 
 ## Configuration
 
@@ -33,7 +33,3 @@ Locally the lib is found through `PYTHONPATH` (set by the Makefile), not pip-ins
 ## Conventions
 
 - PEP 8; keep pure logic separate from I/O. Dependencies: edit `pyproject.toml`, then `make requirements`.
-
-## Known defects (fixed in a later step, do not fix ad hoc)
-
-- Guest login still exists.
