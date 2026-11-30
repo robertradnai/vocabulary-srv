@@ -35,6 +35,4 @@ Locally the lib is pip-installed editable with `--no-deps`, so the pins in `requ
 
 ## Known defects (fixed in a later step, do not fix ad hoc)
 
-- Unknown URL returns 500 instead of 404 (`HTTPException` imported from `http.client`).
-- `/auth/profile` has `@login_required` above `@bp.route`, so it is not protected.
 - Guest login still exists.

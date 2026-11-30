@@ -160,7 +160,7 @@ def login_required(view):
     return wrapped_view
 
 
-@login_required
 @bp.route("/profile", methods=("GET",))
+@login_required
 def user_profile():
     return jsonify({"username": get_user().id})

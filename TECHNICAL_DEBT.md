@@ -10,3 +10,5 @@
 - `make run` does not start Postgres itself (`make run_db` blocks the terminal).
 - `make run` and `make build` were not verified here: Docker was not accessible to the user in the build environment (`Makefile`).
 - No automatic dependency check (user decision Q46, 2026-11-30); the allow-list table in ARCHITECTURE.md is checked by the reviewer. Can be automated later (e.g. a small grimp-based check reading the table, or import-linter).
+- `handle_exception` in `vocabulary_srv/__init__.py` recognises Werkzeug HTTP errors by duck typing (`hasattr(e, "get_response")`, uses `get_headers()`) because `app` may not import Werkzeug. Clean fix: allow Werkzeug for `app` in a contract change, then `isinstance(e, HTTPException)`.
+- `clone_shared` returns 404 (not 500) when a shared list's metadata entry exists but its CSV file is missing; that is really a server configuration error (`vocabulary_srv/routesforquiz.py`).

@@ -1,5 +1,4 @@
 import os
-from http.client import HTTPException
 from logging.config import dictConfig as loggingDictConfig
 import vocabulary_srv.buildinfo as buildinfo  # Without 'as buildinfo', flake8 says undefined name
 
@@ -90,9 +89,15 @@ def create_app(test_config=None):
 
     @app.errorhandler(Exception)
     def handle_exception(e: Exception):
-        # Pass through HTTP errors
-        if isinstance(e, HTTPException):
-            return e
+        # HTTP errors (werkzeug HTTPException, recognised by duck typing because
+        # app may not import Werkzeug): status code only, no body.
+        if hasattr(e, "get_response"):
+            response = Response(status=e.code)
+            # Keep headers such as Allow (required on 405), but no body.
+            for key, value in e.get_headers():
+                if key.lower() not in ("content-type", "content-length"):
+                    response.headers[key] = value
+            return response
 
         app.logger.exception(f"Error while handling request {request.url}")
 

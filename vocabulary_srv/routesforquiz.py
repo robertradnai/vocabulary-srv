@@ -1,7 +1,7 @@
 import os
 from typing import List
 
-from flask import Blueprint, jsonify, request, current_app, Response
+from flask import Blueprint, jsonify, request, current_app, Response, abort
 from vocabulary import wordlistquiz
 from vocabulary.wordlistquiz import create_quiz_round, submit_answers
 from wtforms import Form, StringField, BooleanField, validators
@@ -34,12 +34,30 @@ def get_user_lists():
     # TODO the output is not properly tested!
 
 
+def get_int_arg(name: str) -> int:
+    """Required integer query parameter; 400 if missing or not an integer."""
+    try:
+        return int(request.args[name])
+    except (KeyError, ValueError):
+        abort(400)
+
+
 def get_available_list_meta_from_id(word_list_id: int) -> WordListMeta:
     word_list_elements = show_shared_collections(os.path.join(current_app.instance_path,
                                                               current_app.config["SHARED_WORKBOOKS_METADATA"]))
-    word_collection_index = [i for i, v in enumerate(word_list_elements)
-                             if v.available_word_list_id == word_list_id][0]
-    return word_list_elements[word_collection_index]
+    for meta in word_list_elements:
+        if meta.available_word_list_id == word_list_id:
+            return meta
+    abort(404)
+
+
+def get_own_word_list(user_word_list_id: int):
+    """The user's word list; 404 if it doesn't exist or belongs to another user."""
+    entries = WLRepository.get_word_list_entries(
+        user_word_list_id=user_word_list_id, user_id=get_user().id)
+    if not entries:
+        abort(404)
+    return entries[0].word_list
 
 
 @bp.route("/clone-word-list", methods=('POST',))
@@ -54,7 +72,7 @@ def clone_shared():
         without adding the list to the user's word lists again.
     """
 
-    av_wl_id = int(request.args['availableWordListId'])
+    av_wl_id = get_int_arg('availableWordListId')
     user_id = get_user().id
 
     existing_wls: List[WordListEntry] = WLRepository \
@@ -74,7 +92,7 @@ def clone_shared():
                                           current_app.config["SHARED_WORKBOOKS_PATH"],
                                           av_list_meta.csv_filename)
         if not os.path.exists(wl_csv_path):
-            return Response(f'availableWordListId {av_wl_id} not found', status=404)
+            return Response(status=404)
 
         with open(wl_csv_path) as f:
             flashcards_csv_str = f.read()
@@ -89,14 +107,11 @@ def clone_shared():
 @login_required
 def pick_question():
 
-    user_word_list_id = int(request.args["userWordListId"])
-    pick_strategy = request.args["wordPickStrategy"]
+    user_word_list_id = get_int_arg("userWordListId")
+    # Optional and ignored (Q39); the lib still expects a value.
+    pick_strategy = request.args.get("wordPickStrategy", "")
 
-    word_list = WLRepository.get_word_list_entries(
-        user_word_list_id=user_word_list_id, user_id=get_user().id)[0].word_list
-
-    if word_list is None:
-        raise LookupError("Word list doesn't exist with the given user id and word list id")
+    word_list = get_own_word_list(user_word_list_id)
 
     def generate_alternatives(word_list):
         alternatives = []
@@ -115,11 +130,17 @@ def pick_question():
 @login_required
 def answer_question():
 
-    user_word_list_id = int(request.args["userWordListId"])
-    answers = {int(k): v for k, v in request.json["answers"].items()}
+    user_word_list_id = get_int_arg("userWordListId")
+    try:
+        answers = {int(k): v for k, v in request.json["answers"].items()}
+    except (KeyError, TypeError, ValueError, AttributeError):
+        abort(400)
 
-    word_list = WLRepository.get_word_list_entries(
-        user_word_list_id=user_word_list_id, user_id=get_user().id)[0].word_list
+    word_list = get_own_word_list(user_word_list_id)
+
+    # Reject the whole request before anything is recorded.
+    if not all(row_key in word_list.flashcards for row_key in answers):
+        abort(400)
 
     word_list_updated = submit_answers(word_list, answers)
     learning_progress = wordlistquiz.get_learning_progress(word_list_updated)
