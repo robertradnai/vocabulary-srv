@@ -5,7 +5,8 @@ Flask REST API of the vocabulary app: shared and user word lists, quizzes, auth,
 ## Commands
 
 - `make setup`: create `venv/` (Python from `.python-version`, 3.10), install `requirements.txt`, the lib from `$(VOCABULARY_LIB)` (default `../vocabulary-lib`, editable, `--no-deps`) and this package with dev tools. No `.env` needed; `.env` may override variables such as `VOCABULARY_LIB`.
-- `make check`: generates `vocabulary_srv/buildinfo.py`, runs flake8 (syntax errors/undefined names fail, other findings are warnings) and pytest; exit code 0 = pass.
+- `make check`: generates `vocabulary_srv/buildinfo.py`, runs flake8 (syntax errors/undefined names fail, other findings are warnings), `lint-imports` (import-linter, dependency rules) and pytest; exit code 0 = pass.
+- `venv/bin/lint-imports`: only the dependency rules. The contracts in `pyproject.toml` (`[tool.importlinter]`) mirror the "Dependency rules" table in `ARCHITECTURE.md` and change only together with it (contract change). import-linter coexists with the pinned click 7.1.2, so it runs from `venv/`.
 - `make run`: run the app on localhost:5000 against Postgres on localhost (`scripts/live_test.py`, config `scripts/testconfig.py`). Start the database first with `make run_db` (docker compose, in another terminal).
 - `make build`: copy `$(VOCABULARY_LIB)/vocabulary` into `tmp/vocabulary` and build the Docker image `vocabulary_srv:snapshot`. `make live_test_docker` also starts the compose stack; `make publish` (CI only) tags and pushes the image.
 - `make requirements`: regenerate `requirements.txt` from `pyproject.toml` with pip-compile (own `venv-tools/`, existing pins act as constraints).

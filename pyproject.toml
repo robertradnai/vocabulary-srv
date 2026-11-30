@@ -36,10 +36,96 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest==9.0.2", "flake8==7.3.0"]
+dev = ["pytest==9.0.2", "flake8==7.3.0", "import-linter==2.15"]
 
 [tool.setuptools.packages.find]
 include = ["vocabulary_srv*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+# Dependency rules: mirrors the "Dependency rules" table in ARCHITECTURE.md.
+# Change only together with that table (contract change). Run: lint-imports
+[tool.importlinter]
+root_packages = ["vocabulary_srv", "vocabulary"]
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "auth must not use api, catalog, persistence, dto, the lib"
+type = "forbidden"
+source_modules = ["vocabulary_srv.user"]
+forbidden_modules = [
+    "vocabulary_srv.routesforquiz", "vocabulary_srv.wordcollections",
+    "vocabulary_srv.dbrepository", "vocabulary_srv.dbmodels", "vocabulary_srv.models",
+    "vocabulary",
+]
+
+[[tool.importlinter.contracts]]
+name = "catalog must not use auth, api, persistence, Flask"
+type = "forbidden"
+source_modules = ["vocabulary_srv.wordcollections"]
+forbidden_modules = [
+    "vocabulary_srv.user", "vocabulary_srv.routesforquiz",
+    "vocabulary_srv.dbrepository", "vocabulary_srv.dbmodels", "flask",
+]
+
+# api reaches dbmodels and SQLAlchemy only through persistence (dbrepository),
+# which is allowed, so only direct imports are forbidden here.
+[[tool.importlinter.contracts]]
+name = "api must not use dbmodels, SQLAlchemy"
+type = "forbidden"
+source_modules = ["vocabulary_srv.routesforquiz"]
+forbidden_modules = ["vocabulary_srv.dbmodels", "sqlalchemy"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "dto uses only lib WordList and dataclasses-json"
+type = "forbidden"
+source_modules = ["vocabulary_srv.models"]
+forbidden_modules = [
+    "vocabulary_srv.user", "vocabulary_srv.wordcollections", "vocabulary_srv.routesforquiz",
+    "vocabulary_srv.dbrepository", "vocabulary_srv.dbmodels",
+    "vocabulary.learningprogress", "vocabulary.alternatives", "vocabulary.wordlistquiz", "vocabulary.dataaccess", "vocabulary.vocabulary", "vocabulary.stateless",
+    "vocabulary_srv.buildinfo",
+    # every direct runtime dependency except dataclasses_json
+    "flask", "jinja2", "markupsafe", "itsdangerous", "werkzeug", "click", "sqlalchemy", "psycopg2",
+    "gunicorn", "jwt", "requests", "requests_oauthlib", "oauthlib", "yaml", "wtforms",
+    "email_validator", "dns", "ngram", "openpyxl",
+]
+
+[[tool.importlinter.contracts]]
+name = "persistence must not use auth, api, catalog, Flask"
+type = "forbidden"
+source_modules = ["vocabulary_srv.dbrepository", "vocabulary_srv.dbmodels"]
+forbidden_modules = [
+    "vocabulary_srv.user", "vocabulary_srv.routesforquiz", "vocabulary_srv.wordcollections",
+    "flask",
+]
+
+# The "api uses only lib ..." and "persistence uses only lib ..." contracts come
+# from the "may use" column: everything else in the lib is forbidden.
+# vocabulary.models cannot be narrowed to WordList, so persistence may import it.
+[[tool.importlinter.contracts]]
+name = "persistence uses only lib WordList, wordlistquiz and dataaccess"
+type = "forbidden"
+source_modules = ["vocabulary_srv.dbrepository", "vocabulary_srv.dbmodels"]
+forbidden_modules = [
+    "vocabulary.learningprogress", "vocabulary.alternatives", "vocabulary.vocabulary", "vocabulary.stateless",
+]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "api uses only lib wordlistquiz"
+type = "forbidden"
+source_modules = ["vocabulary_srv.routesforquiz"]
+forbidden_modules = [
+    "vocabulary.models", "vocabulary.learningprogress", "vocabulary.alternatives",
+    "vocabulary.dataaccess", "vocabulary.vocabulary", "vocabulary.stateless",
+]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "nobody uses the lib legacy modules"
+type = "forbidden"
+source_modules = ["vocabulary_srv"]
+forbidden_modules = ["vocabulary.vocabulary", "vocabulary.stateless"]

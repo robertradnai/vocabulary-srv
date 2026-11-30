@@ -34,6 +34,8 @@ check: setup update_version
 	cd vocabulary_srv && ../$(BIN)/flake8 . --count --select=E9,F63,F7,F82 --show-source --statistics
 	# other findings are warnings only. The GitHub editor is 127 chars wide
 	cd vocabulary_srv && ../$(BIN)/flake8 . --count --exit-zero --max-complexity=10 --max-line-length=127 --statistics
+	# dependency rules from ARCHITECTURE.md (config in pyproject.toml)
+	$(BIN)/lint-imports
 	$(BIN)/pytest
 	# Running a single test: $(BIN)/pytest tests/test_srv_demo.py::test_feedback_subscribe
 
