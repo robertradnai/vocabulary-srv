@@ -42,7 +42,7 @@ Dependency rules:
 | catalog | dto, PyYAML | auth, api, persistence, Flask |
 | api | auth, catalog, persistence, dto, lib `wordlistquiz`, Flask, WTForms | `dbmodels`, SQLAlchemy |
 | dto | lib `WordList`, dataclasses-json | everything else |
-| persistence | dto, lib `wordlistquiz` and `dataaccess`, SQLAlchemy | auth, api, catalog, Flask |
+| persistence | dto, lib `WordList`, `wordlistquiz` and `dataaccess`, SQLAlchemy | auth, api, catalog, Flask |
 | all | — | the lib's legacy modules (`vocabulary.vocabulary`, `vocabulary.stateless`) |
 
 ## Interfaces to other repos
@@ -215,3 +215,5 @@ contract change (and needs a migration of existing data).
 - `openapi.yaml` is checked against the app's routes with PyYAML (already a
   dependency); payload validation with `openapi-core` is not added for now
   (Q16 narrowed, no new dependency).
+- persistence may use the lib's `WordList`, which it builds and returns
+  (Q43, 2026-11-30).
