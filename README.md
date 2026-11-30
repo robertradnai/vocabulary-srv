@@ -3,39 +3,22 @@ Introduction
 
 # User guide
 ## Installation
-- You can install the application from source, 
-  after cloning the repository
+Requires Python 3.10 and a checkout of `vocabulary-lib` next to this repository (`../vocabulary-lib`, or set `VOCABULARY_LIB`).
 ```shell script
-git clone https://github.com/robertradnai/vocabulary-srv.git
-cd vocabulary-srv
-pip install -e
+make setup
 ```
 
 ## Configuration and example run
-  - The app looks for `config.py` in the current working directory. 
-    For an example configuration, see **this file ###**.
+The app looks for `config.py` in the current working directory (keys: see `AGENTS.md`;
+example: `scripts/testconfig.py`).
 ```shell script
-FLASK_APP="vocabulary_srv:create_app()"
-flask run
+make run_db   # Postgres in docker, in a separate terminal
+make run      # app on localhost:5000
 ```
-
-
-
-
-
-
 
 ## Developer guide
-### Setting up the development environment
-Installing a specific Python version
-```
-sudo add-apt-repository ppa:deadsnakes/ppa
-sudo apt update
-sudo apt install python3.10
-sudo apt install python3.10-venv
-sudo apt install python3.10-dev
-```
+- `make check`: lint and tests
+- `make build`: build the Docker image
+- Dependencies: edit `pyproject.toml`, then `make requirements`
 
-
-### Testing
-### Building the Docker image: `make build`
+Python 3.10 (deadsnakes PPA: `python3.10`, `python3.10-venv`, `python3.10-dev`).

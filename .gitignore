@@ -5,7 +5,7 @@ server-repo.iml
 dev_instance_data/
 tests/testdata_temp/
 vocabulary_srv/buildinfo.py
-tmp
+tmp/
 
 # Byte-compiled / optimized / DLL files
 __pycache__/
@@ -118,6 +118,7 @@ celerybeat.pid
 .venv
 env/
 venv/
+venv-tools/
 ENV/
 env.bak/
 venv.bak/

@@ -8,13 +8,23 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-    - uses: actions/checkout@v2
+    # The lib sits next to the srv checkout, so VOCABULARY_LIB=../vocabulary-lib works
+    - uses: actions/checkout@v4
+      with:
+        path: vocabulary-srv
+    - uses: actions/checkout@v4
+      with:
+        repository: robertradnai/vocabulary-lib
+        ref: feature/restructuring
+        path: vocabulary-lib
     - name: Build docker image
+      working-directory: vocabulary-srv
       run: make build
     - name: Tag and upload docker image
       env: # Or as an environment variable
         DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+      working-directory: vocabulary-srv
       run: |
         echo $DOCKERHUB_TOKEN | sudo docker login --username $DOCKERHUB_USERNAME --password-stdin
         make publish DOCKER_REPOSITORY=$DOCKERHUB_USERNAME
