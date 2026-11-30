@@ -18,6 +18,7 @@ make run      # app on localhost:5000
 
 ## Developer guide
 - `make check`: lint and tests
+- `make test ARGS=<pytest args>`: run single tests
 - `make build`: build the Docker image
 - Dependencies: edit `pyproject.toml`, then `make requirements`
 

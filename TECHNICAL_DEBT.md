@@ -1,6 +1,6 @@
 # Technical debt
 
-- Version mismatch with the lib: the lib's `pyproject.toml` declares `openpyxl>=3.1` and `dataclasses-json>=0.6`, but `requirements.txt` pins `openpyxl==3.0.5` and `dataclasses-json==0.5.4`; the lib is installed with `--no-deps` (`Makefile`, target `setup`), as in the Docker image. Resolve in the Python 3.12 upgrade step.
+- Version mismatch with the lib: the lib's `pyproject.toml` declares `openpyxl>=3.1` and `dataclasses-json>=0.6`, but `requirements.txt` pins `openpyxl==3.0.5` and `dataclasses-json==0.5.4`; the lib is not pip-installed but found through `PYTHONPATH` (`Makefile`), as in the Docker image. Resolve in the Python 3.12 upgrade step.
 - Very old pins (Flask 1.1.2, Werkzeug 1.0.1, Jinja2 2.11.3, SQLAlchemy 1.4.4, ...) kept to leave behaviour unchanged (`pyproject.toml`).
 - `requirements.txt` no longer contains dev tools; `pytest==9.0.2` and `flake8==7.3.0` are pinned in the `dev` extra in `pyproject.toml`, their dependencies are not pinned.
 - pip-compile cannot run in `venv/` (pinned click 7.1.2 is too old for current pip-tools), so `make requirements` uses a separate `venv-tools/` (`Makefile`).

@@ -7,7 +7,7 @@ name = "vocabulary-srv"
 version = "0.1.0"
 description = "Vocabulary app REST API"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = "==3.10.*"
 authors = [{ name = "Robert Radnai" }]
 # Direct dependencies. This includes the runtime dependencies of vocabulary-lib
 # (ngram, openpyxl, dataclasses-json), because the lib is copied into the

@@ -4,11 +4,12 @@ Flask REST API of the vocabulary app: shared and user word lists, quizzes, auth,
 
 ## Commands
 
-- `make setup`: create `venv/` (Python from `.python-version`, 3.10), install `requirements.txt`, the lib from `$(VOCABULARY_LIB)` (default `../vocabulary-lib`, editable, `--no-deps`) and this package with dev tools. No `.env` needed; `.env` may override variables such as `VOCABULARY_LIB`.
+- `make setup`: create `venv/` (Python version from `requires-python` in `pyproject.toml`, 3.10), install `requirements.txt` and this package with dev tools. The lib is not installed: every target puts `$(VOCABULARY_LIB)` (default `../vocabulary-lib`) on `PYTHONPATH`. No `.env` needed; `.env` may override variables such as `VOCABULARY_LIB`.
 - `make check`: generates `vocabulary_srv/buildinfo.py`, runs flake8 (syntax errors/undefined names fail, other findings are warnings) and pytest; exit code 0 = pass.
 - Dependency rules are the allow-list table "Dependency rules" in `ARCHITECTURE.md`. There is no automatic check, so check imports you add against the table; a change of the table is a contract change.
+- `make test ARGS=<pytest args>`: run single tests, e.g. `make test ARGS=tests/test_srv_demo.py::test_feedback_subscribe`. Use it instead of calling pytest directly, so `PYTHONPATH` is set.
 - `make run`: run the app on localhost:5000 against Postgres on localhost (`scripts/live_test.py`, config `scripts/testconfig.py`). Start the database first with `make run_db` (docker compose, in another terminal).
-- `make build`: copy `$(VOCABULARY_LIB)/vocabulary` into `tmp/vocabulary` and build the Docker image `vocabulary_srv:snapshot`. `make live_test_docker` also starts the compose stack; `make publish` (CI only) tags and pushes the image.
+- `make build`: (passes the Python version from `pyproject.toml` as build argument) copy `$(VOCABULARY_LIB)/vocabulary` into `tmp/vocabulary` and build the Docker image `vocabulary_srv:snapshot`. `make live_test_docker` also starts the compose stack; `make publish` (CI only) tags and pushes the image.
 - `make requirements`: regenerate `requirements.txt` from `pyproject.toml` with pip-compile (own `venv-tools/`, existing pins act as constraints).
 
 ## Layout
@@ -27,7 +28,7 @@ Flask REST API of the vocabulary app: shared and user word lists, quizzes, auth,
 
 ## The lib
 
-Locally the lib is pip-installed editable with `--no-deps`, so the pins in `requirements.txt` decide (the lib's own ranges are newer). The Docker image gets the lib as copied source (`tmp/vocabulary`), not via pip; therefore `pyproject.toml` lists the lib's runtime dependencies itself. Version mismatch: see `TECHNICAL_DEBT.md`.
+Locally the lib is found through `PYTHONPATH` (set by the Makefile), not pip-installed, so the pins in `requirements.txt` decide (the lib's own ranges are newer). The Docker image gets the lib as copied source (`tmp/vocabulary`), not via pip; therefore `pyproject.toml` lists the lib's runtime dependencies itself. Version mismatch: see `TECHNICAL_DEBT.md`.
 
 ## Conventions
 

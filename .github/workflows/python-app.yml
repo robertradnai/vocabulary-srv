@@ -20,7 +20,7 @@ jobs:
     - name: Set up Python
       uses: actions/setup-python@v5
       with:
-        python-version-file: vocabulary-srv/.python-version
+        python-version-file: vocabulary-srv/pyproject.toml
     - name: Run checks
       working-directory: vocabulary-srv
       run: make check PYTHON=python

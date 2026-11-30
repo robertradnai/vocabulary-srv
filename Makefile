@@ -3,18 +3,21 @@
 
 SHELL := /bin/bash
 
-# Interpreter version comes from .python-version (single source of truth).
-PYTHON ?= python$(shell cat .python-version)
+# Interpreter version comes from requires-python in pyproject.toml (single source of truth).
+PY_VERSION := $(shell sed -n 's/^requires-python *= *"==\([0-9]*\.[0-9]*\).*/\1/p' pyproject.toml)
+$(if $(PY_VERSION),,$(error requires-python not found in pyproject.toml))
+PYTHON ?= python$(PY_VERSION)
 VENV ?= venv
 BIN = $(VENV)/bin
-# The lib is installed from this folder (editable) and copied into the Docker image.
+# The lib is found through PYTHONPATH and copied into the Docker image.
 VOCABULARY_LIB ?= ../vocabulary-lib
+export PYTHONPATH := $(abspath $(VOCABULARY_LIB))
 
 PROJECT_DIR = "$(shell pwd )"
 BACKEND_VERSION=0.1.0-SNAPSHOT
 DOCKER_REPOSITORY=
 
-.PHONY: default setup check run run_db build publish live_test_docker requirements update_version clean
+.PHONY: default setup check test run run_db build publish live_test_docker requirements update_version clean
 
 default: run
 
@@ -24,8 +27,6 @@ $(BIN)/activate: pyproject.toml requirements.txt
 	$(PYTHON) -m venv $(VENV)
 	$(BIN)/pip install --upgrade pip
 	$(BIN)/pip install -r requirements.txt
-	# --no-deps: the pins in requirements.txt decide, as in the Docker image
-	$(BIN)/pip install --no-deps -e $(VOCABULARY_LIB)
 	$(BIN)/pip install -e ".[dev]"
 	touch $(BIN)/activate
 
@@ -35,7 +36,10 @@ check: setup update_version
 	# other findings are warnings only. The GitHub editor is 127 chars wide
 	cd vocabulary_srv && ../$(BIN)/flake8 . --count --exit-zero --max-complexity=10 --max-line-length=127 --statistics
 	$(BIN)/pytest
-	# Running a single test: $(BIN)/pytest tests/test_srv_demo.py::test_feedback_subscribe
+
+# Single tests: make test ARGS=tests/test_srv_demo.py::test_feedback_subscribe
+test: setup update_version
+	$(BIN)/pytest $(ARGS)
 
 # Runs the app against Postgres on localhost; start it with `make run_db` in another terminal.
 run: setup update_version
@@ -60,7 +64,7 @@ build: update_version
 	rm -rf tmp
 	mkdir tmp
 	cp -r $(VOCABULARY_LIB)/vocabulary tmp/vocabulary
-	docker build -t vocabulary_srv:snapshot -f Dockerfile .
+	docker build --build-arg PYTHON_VERSION=$(PY_VERSION) -t vocabulary_srv:snapshot -f Dockerfile .
 
 live_test_docker: build
 	docker compose -p vocabulary down -v
