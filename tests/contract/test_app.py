@@ -21,13 +21,11 @@ def test_srv_app_1(client):
     assert "build_date" in response.json
 
 
-@pytest.mark.xfail(strict=True, reason="SRV-DEV-1: unknown URL returns 500")
 def test_srv_app_2(client):
     """404"""
     assert client.get("/does-not-exist").status_code == 404
 
 
-@pytest.mark.xfail(strict=True, reason="SRV-DEV-1: wrong method returns 500")
 def test_srv_app_3(client):
     """405"""
     assert client.delete("/shared-lists").status_code == 405

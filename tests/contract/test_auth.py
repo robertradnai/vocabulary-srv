@@ -1,5 +1,4 @@
 """Contract tests for the auth component (SRV-AUTH-*)."""
-import pytest
 
 
 def test_srv_auth_1(client):
@@ -25,7 +24,6 @@ def test_srv_auth_3(client):
     assert response.status_code == 401
 
 
-@pytest.mark.xfail(strict=True, reason="SRV-DEV-2: /auth/profile without auth returns 500")
 def test_srv_auth_4(client):
     """401"""
     assert client.get("/auth/profile").status_code == 401

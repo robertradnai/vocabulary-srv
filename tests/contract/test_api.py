@@ -1,5 +1,4 @@
 """Contract tests for the api component: word lists and feedback (SRV-API-*)."""
-import pytest
 
 from vocabulary_srv.dbrepository import FeedbackRepository
 
@@ -62,13 +61,11 @@ def test_srv_api_5(client, auth):
     assert bob_clone.json["userWordListId"] != alice_id
 
 
-@pytest.mark.xfail(strict=True, reason="SRV-DEV-3: unknown availableWordListId returns 500")
 def test_srv_api_6(client, auth):
     """404"""
     assert _clone(client, auth("alice"), 99).status_code == 404
 
 
-@pytest.mark.xfail(strict=True, reason="SRV-DEV-4: missing parameter returns 500")
 def test_srv_api_7(client, auth):
     """400"""
     assert client.post("/clone-word-list", headers=auth("alice")).status_code == 400

@@ -88,7 +88,6 @@ def test_srv_quiz_4(client, auth, alice_list):
     assert next_round.json["learningProgress"] == pytest.approx(expected)
 
 
-@pytest.mark.xfail(strict=True, reason="SRV-DEV-5: another user's list id returns 500")
 def test_srv_quiz_5(client, auth, alice_list):
     """404"""
     pick = client.get(f"/pick-question?userWordListId={alice_list}&wordPickStrategy=dummy",
@@ -99,14 +98,12 @@ def test_srv_quiz_5(client, auth, alice_list):
     assert answer.status_code == 404
 
 
-@pytest.mark.xfail(strict=True, reason="SRV-DEV-6: missing wordPickStrategy returns 500")
 def test_srv_quiz_6(client, auth, alice_list):
     """200 (the parameter is optional and ignored)"""
     response = client.get(f"/pick-question?userWordListId={alice_list}", headers=auth("alice"))
     assert response.status_code == 200
 
 
-@pytest.mark.xfail(strict=True, reason="SRV-DEV-7: unknown row key returns 500")
 def test_srv_quiz_7(client, auth, alice_list):
     """400; progress unchanged"""
     def progress():

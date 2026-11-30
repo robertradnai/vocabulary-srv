@@ -119,8 +119,8 @@ and turn errors into HTTP responses.
 | ID | Given | When | Then |
 |---|---|---|---|
 | SRV-APP-1 | a running app | `GET /info` | 200, JSON with `version` and `build_date` |
-| SRV-APP-2 | a running app | `GET /does-not-exist` | 404 (known deviation SRV-DEV-1) |
-| SRV-APP-3 | a running app | `DELETE /shared-lists` | 405 (known deviation SRV-DEV-1) |
+| SRV-APP-2 | a running app | `GET /does-not-exist` | 404 |
+| SRV-APP-3 | a running app | `DELETE /shared-lists` | 405 |
 | SRV-APP-4 | a running app | `GET /test/raise` | 500, empty body, the exception is logged |
 | SRV-APP-5 | a configuration without `SQLALCHEMY_DATABASE_URI` | the app is created | `ValueError` |
 | SRV-APP-6 | a configuration without `SECRET_KEY`, `TESTING` and `DEBUG` false | the app is created | `ValueError` |
@@ -138,7 +138,7 @@ protected endpoints.
 | SRV-AUTH-1 | no auth header | `GET /user-lists`, `POST /clone-word-list`, `GET /pick-question`, `POST /answer-question` | 401 each |
 | SRV-AUTH-2 | Cognito userinfo (stubbed at the HTTP boundary) answers 200 with username `alice` | `GET /auth/profile` with an `Authorization` header | 200, `{"username": "alice"}` |
 | SRV-AUTH-3 | Cognito userinfo answers 401 | `GET /user-lists` with an `Authorization` header | 401 |
-| SRV-AUTH-4 | no auth header | `GET /auth/profile` | 401 (known deviation SRV-DEV-2) |
+| SRV-AUTH-4 | no auth header | `GET /auth/profile` | 401 |
 | SRV-AUTH-5 | a guest token from `POST /auth/register-guest` | `GET /user-lists` with it as `Guest-Authentication-Token` | 200, `[]` |
 | SRV-AUTH-6 | `Guest-Authentication-Token: null` | `GET /user-lists` | 401 |
 
@@ -163,8 +163,8 @@ same list.
 | SRV-API-3 | alice has cloned list 1 | she clones list 1 again | 200, the same `userWordListId`; `GET /user-lists` still has 1 entry |
 | SRV-API-4 | alice has cloned lists 1 and 2 | `GET /user-lists` | 200, 2 entries |
 | SRV-API-5 | alice has cloned list 1 | bob calls `GET /user-lists`, then clones list 1 | bob's lists are `[]`; his clone gets a different `userWordListId` |
-| SRV-API-6 | alice | `POST /clone-word-list?availableWordListId=99` (no such list) | 404 (known deviation SRV-DEV-3, Q39) |
-| SRV-API-7 | alice | `POST /clone-word-list` without parameter | 400 (known deviation SRV-DEV-4, Q39) |
+| SRV-API-6 | alice | `POST /clone-word-list?availableWordListId=99` (no such list) | 404 (Q39) |
+| SRV-API-7 | alice | `POST /clone-word-list` without parameter | 400 (Q39) |
 | SRV-API-8 | valid form data | `POST /feedback-or-subscribe` | 200; one more feedback entry is stored |
 | SRV-API-9 | form data with an invalid email, or an empty name | `POST /feedback-or-subscribe` | 400; nothing is stored |
 
@@ -176,27 +176,15 @@ same list.
 | SRV-QUIZ-2 | as SRV-QUIZ-1 | the same request with `POST` | 200, same structure |
 | SRV-QUIZ-3 | as SRV-QUIZ-1 | the questions' options are inspected | every option is a `lang1` expression of list 1 |
 | SRV-QUIZ-4 | as SRV-QUIZ-1 | `POST /answer-question?userWordListId=<id>` with `{"answers": {"0": true, "1": true}}` | 200, `learningProgress` = 2 × 0.5 / 15 ≈ 0.0667; `GET /user-lists` shows the same `progress`; the next `GET /pick-question` reports the same `learningProgress` |
-| SRV-QUIZ-5 | alice's list id | bob requests `GET /pick-question` or `POST /answer-question` for it | 404 (known deviation SRV-DEV-5, Q39) |
-| SRV-QUIZ-6 | alice's list id | `GET /pick-question?userWordListId=<id>` without `wordPickStrategy` | 200 (the parameter is optional and ignored, known deviation SRV-DEV-6, Q39) |
-| SRV-QUIZ-7 | alice's list of 15 words | answers for row key 999 | 400; progress unchanged (known deviation SRV-DEV-7, Q39) |
+| SRV-QUIZ-5 | alice's list id | bob requests `GET /pick-question` or `POST /answer-question` for it | 404 (Q39) |
+| SRV-QUIZ-6 | alice's list id | `GET /pick-question?userWordListId=<id>` without `wordPickStrategy` | 200 (the parameter is optional and ignored, Q39) |
+| SRV-QUIZ-7 | alice's list of 15 words | answers for row key 999 | 400; progress unchanged (Q39) |
 
 ## dto and persistence
 
 No acceptance rows of their own: their behaviour is visible through the api
 rows. The database schema above is part of the contract; a change to it is a
 contract change (and needs a migration of existing data).
-
-## Known deviations
-
-| ID | Rows | Today | Contract |
-|---|---|---|---|
-| SRV-DEV-1 | SRV-APP-2, SRV-APP-3 | unknown URL and wrong method return 500 | 404 / 405 |
-| SRV-DEV-2 | SRV-AUTH-4 | `/auth/profile` without auth returns 500 | 401 |
-| SRV-DEV-3 | SRV-API-6 | unknown `availableWordListId` returns 500 | 404 |
-| SRV-DEV-4 | SRV-API-7 | missing parameter returns 500 | 400 |
-| SRV-DEV-5 | SRV-QUIZ-5 | another user's list id returns 500 | 404 |
-| SRV-DEV-6 | SRV-QUIZ-6 | missing `wordPickStrategy` returns 500 | 200, ignored |
-| SRV-DEV-7 | SRV-QUIZ-7 | unknown row key returns 500 | 400 |
 
 ## Legacy
 

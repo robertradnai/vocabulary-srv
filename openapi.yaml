@@ -6,8 +6,7 @@ info:
     REST API of the vocabulary app. The rules behind these endpoints are in
     ARCHITECTURE.md (which wins where the two differ). The front end calls
     these paths under the prefix /api/vocabulary. Error responses carry no
-    body; the status code is the information. Responses marked as known
-    deviations in ARCHITECTURE.md are the contract, not today's behaviour.
+    body; the status code is the information.
 
 components:
   securitySchemes:
