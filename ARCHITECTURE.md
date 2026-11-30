@@ -33,17 +33,22 @@ serves quiz rounds and records answers, and stores feedback.
 | dto | `vocabulary_srv/models.py` | Response data classes (camelCase JSON) |
 | persistence | `vocabulary_srv/dbrepository.py`, `dbmodels.py` | Store and load user word lists, their progress, and feedback |
 
-Dependency rules:
+Dependency rules (allow-list: a component may use only what its row lists;
+anything not listed is forbidden; tests are not covered):
 
-| Component | May use | Must not use |
+| Component | Allowed internal | Allowed external |
 |---|---|---|
-| app | all components, Flask | — |
-| auth | Flask, PyJWT, requests, requests-oauthlib | api, catalog, persistence, dto, the lib |
-| catalog | dto, PyYAML | auth, api, persistence, Flask |
-| api | auth, catalog, persistence, dto, lib `wordlistquiz`, Flask, WTForms | `dbmodels`, SQLAlchemy |
-| dto | lib `WordList`, dataclasses-json | everything else |
-| persistence | dto, lib `WordList`, `wordlistquiz` and `dataaccess`, SQLAlchemy | auth, api, catalog, Flask |
-| all | — | the lib's legacy modules (`vocabulary.vocabulary`, `vocabulary.stateless`) |
+| app | auth, api, persistence | Flask, click |
+| auth | — | Flask, Werkzeug, PyJWT, requests, requests-oauthlib |
+| catalog | dto | PyYAML |
+| api | auth, catalog, persistence (`dbrepository` only, not the tables in `dbmodels`), dto | Flask, WTForms, vocabulary-lib `wordlistquiz` |
+| dto | — | dataclasses-json, vocabulary-lib `WordList` |
+| persistence | dto | SQLAlchemy, vocabulary-lib `WordList`, `wordlistquiz`, `dataaccess` |
+| all components | — | Python standard library |
+
+The lib's legacy modules (`vocabulary.vocabulary`, `vocabulary.stateless`)
+are listed nowhere, so no component may use them. `buildinfo.py` (generated)
+belongs to app.
 
 ## Interfaces to other repos
 
@@ -217,3 +222,5 @@ contract change (and needs a migration of existing data).
   (Q16 narrowed, no new dependency).
 - persistence may use the lib's `WordList`, which it builds and returns
   (Q43, 2026-11-30).
+- Dependency rules are allow-lists ("Allowed internal", "Allowed external"):
+  anything not listed is forbidden (Q45, approved 2026-11-30).
