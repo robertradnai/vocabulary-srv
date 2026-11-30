@@ -1,0 +1,289 @@
+openapi: 3.0.3
+info:
+  title: vocabulary-srv
+  version: 0.1.0
+  description: >
+    REST API of the vocabulary app. The rules behind these endpoints are in
+    ARCHITECTURE.md (which wins where the two differ). The front end calls
+    these paths under the prefix /api/vocabulary. Error responses carry no
+    body; the status code is the information. Responses marked as known
+    deviations in ARCHITECTURE.md are the contract, not today's behaviour.
+
+components:
+  securitySchemes:
+    cognito:
+      type: apiKey
+      in: header
+      name: Authorization
+      description: Access token; the server validates it with Cognito userinfo.
+    guest:
+      type: apiKey
+      in: header
+      name: Guest-Authentication-Token
+      description: Guest JWT from /auth/register-guest (removed in Step 8).
+
+  parameters:
+    userWordListId:
+      name: userWordListId
+      in: query
+      required: true
+      schema: {type: integer}
+
+  responses:
+    BadRequest: {description: Missing or invalid parameter or body.}
+    Unauthorized: {description: No identified user.}
+    NotFound: {description: Unknown word list, or one that belongs to another user.}
+
+  schemas:
+    SharedList:
+      type: object
+      required: [availableWordListId, wordListDisplayName, description, lang1, lang2,
+                 isAddedToUserWordLists, userWordListId, csvFilename]
+      properties:
+        availableWordListId: {type: integer}
+        wordListDisplayName: {type: string}
+        description: {type: string, nullable: true}
+        lang1: {type: string, description: Language being learned.}
+        lang2: {type: string, description: Learner's language.}
+        isAddedToUserWordLists: {type: boolean, description: Always false here.}
+        userWordListId: {type: integer, nullable: true, description: Always null here.}
+        csvFilename: {type: string, nullable: true}
+    UserList:
+      allOf:
+        - $ref: '#/components/schemas/SharedList'
+        - type: object
+          required: [progress, createdAt, lastOpenedAt]
+          properties:
+            isAddedToUserWordLists: {type: boolean, description: Always true here.}
+            userWordListId: {type: integer}
+            csvFilename: {type: string, nullable: true, description: Always null here.}
+            progress: {type: number, minimum: 0, maximum: 1}
+            createdAt: {type: string, nullable: true, description: Currently always null.}
+            lastOpenedAt: {type: string, nullable: true, description: Currently always null.}
+    RenderedFlashcard:
+      type: object
+      required: [lang1, lang2, remarks, lang1Header, lang2Header, remarksHeader]
+      properties:
+        lang1: {type: string}
+        lang2: {type: string}
+        remarks: {type: string}
+        lang1Header: {type: string}
+        lang2Header: {type: string}
+        remarksHeader: {type: string}
+    MultipleChoiceQuiz:
+      type: object
+      required: [rowKey, instructionHeader, instructionContent, optionsHeader, options,
+                 correctAnswerIndices]
+      properties:
+        rowKey: {type: integer}
+        instructionHeader: {type: string}
+        instructionContent: {type: string}
+        optionsHeader: {type: string}
+        options: {type: array, items: {type: string}}
+        correctAnswerIndices: {type: array, items: {type: integer}}
+    QuizEntry:
+      type: object
+      description: Exactly one of question and flashcard is non-null.
+      required: [question, flashcard]
+      properties:
+        question:
+          nullable: true
+          allOf: [{$ref: '#/components/schemas/MultipleChoiceQuiz'}]
+        flashcard:
+          nullable: true
+          allOf: [{$ref: '#/components/schemas/RenderedFlashcard'}]
+    QuizRound:
+      type: object
+      required: [quizList, learningProgress]
+      properties:
+        quizList: {type: array, items: {$ref: '#/components/schemas/QuizEntry'}}
+        learningProgress: {type: number, minimum: 0, maximum: 1}
+    AnswerResult:
+      type: object
+      required: [learningProgress]
+      properties:
+        learningProgress: {type: number, minimum: 0, maximum: 1}
+
+paths:
+  /shared-lists:
+    get:
+      summary: All shared word lists.
+      responses:
+        '200':
+          description: In the order of the metadata file.
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/SharedList'}}
+
+  /user-lists:
+    get:
+      summary: The user's own word lists with progress.
+      security: [{cognito: []}, {guest: []}]
+      responses:
+        '200':
+          description: Empty array if the user has no lists.
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/UserList'}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+
+  /clone-word-list:
+    post:
+      summary: Add a shared list to the user's lists; returns the existing one if already added.
+      security: [{cognito: []}, {guest: []}]
+      parameters:
+        - {name: availableWordListId, in: query, required: true, schema: {type: integer}}
+      responses:
+        '200':
+          description: The user's copy of the list.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/UserList'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /pick-question:
+    get:
+      summary: The next quiz round of one of the user's lists.
+      security: [{cognito: []}, {guest: []}]
+      parameters: &pickParameters
+        - $ref: '#/components/parameters/userWordListId'
+        - {name: wordPickStrategy, in: query, required: false, schema: {type: string},
+           description: Accepted and ignored.}
+      responses: &pickResponses
+        '200':
+          description: Flashcards first, then questions (rules in the lib's ARCHITECTURE.md).
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/QuizRound'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+    post:
+      summary: Same as GET.
+      security: [{cognito: []}, {guest: []}]
+      parameters: *pickParameters
+      responses: *pickResponses
+
+  /answer-question:
+    post:
+      summary: Record the answers of a quiz round.
+      security: [{cognito: []}, {guest: []}]
+      parameters:
+        - $ref: '#/components/parameters/userWordListId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [answers]
+              properties:
+                answers:
+                  type: object
+                  description: Row key (as string) → answered correctly.
+                  additionalProperties: {type: boolean}
+      responses:
+        '200':
+          description: The list's progress after the answers.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AnswerResult'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /feedback-or-subscribe:
+    post:
+      summary: Store feedback or a subscription request.
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [name, email]
+              properties:
+                name: {type: string, minLength: 1, maxLength: 120}
+                email: {type: string, format: email}
+                is_subscribe: {type: boolean}
+                subject: {type: string, maxLength: 1200}
+                message: {type: string, maxLength: 1200}
+      responses:
+        '200': {description: Stored.}
+        '400': {$ref: '#/components/responses/BadRequest'}
+
+  /info:
+    get:
+      summary: Version and build date of the server.
+      responses:
+        '200':
+          description: Build information.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [version, build_date]
+                properties:
+                  version: {type: string}
+                  build_date: {type: string}
+
+  /auth/profile:
+    get:
+      summary: The name of the identified user.
+      security: [{cognito: []}, {guest: []}]
+      responses:
+        '200':
+          description: The user.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [username]
+                properties:
+                  username: {type: string}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+
+  /auth/register-guest:
+    post:
+      summary: Create a guest user.
+      deprecated: true
+      description: Removed in Step 8 (Q6).
+      responses:
+        '200':
+          description: The guest's token.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [guestJwt, guestJwtBody]
+                properties:
+                  guestJwt: {type: string}
+                  guestJwtBody:
+                    type: object
+                    properties:
+                      guestUserId: {type: string}
+                      expires: {type: string}
+
+  /auth/sign_in:
+    get:
+      summary: Server-side Cognito login (legacy, no contract).
+      deprecated: true
+      description: Not used by the front end; removed in Step 8 (Q40).
+      responses:
+        '302': {description: Redirect to the Cognito login page.}
+
+  /auth/aws_cognito_redirect:
+    get:
+      summary: Cognito callback of the server-side login (legacy, no contract).
+      deprecated: true
+      description: Not used by the front end; removed in Step 8 (Q40).
+      responses:
+        '200': {description: HTML page that stores the token and redirects.}
+
+  /test/raise:
+    get:
+      summary: Raises an error on purpose, to test error handling.
+      responses:
+        '500': {description: Always; the exception is logged.}
