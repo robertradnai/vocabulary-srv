@@ -12,6 +12,7 @@ import hmac
 import json
 import time
 import urllib.request
+import uuid
 
 import jwt
 import pytest
@@ -115,6 +116,9 @@ class CognitoKeys:
             jwk.update({"kid": kid, "alg": "RS256", "use": "sig"})
             keys.append(jwk)
         self.path.write_text(json.dumps({"keys": keys}), encoding="utf-8")
+
+    def private_key(self, kid=COGNITO_KID):
+        return self._private[kid]
 
     def public_pem(self, kid):
         return self._private[kid].public_key().public_bytes(
@@ -230,3 +234,46 @@ def jwks_reads(monkeypatch, cognito):
 
     monkeypatch.setattr(urllib.request, "urlopen", counting_urlopen)
     return counter
+
+
+# --- Guest tokens (Step 8a rows) --------------------------------------------
+
+GUEST_ISSUER = "vocabulary-srv"
+GUEST_TOKEN_LIFETIME_SECONDS = 3 * 60 * 60
+
+
+def guest_claims(**overrides):
+    """The claims of a valid guest token (trusted-issuer table), with overrides."""
+    now = int(time.time())
+    claims = {
+        "iss": GUEST_ISSUER,
+        "sub": f"guest:{uuid.uuid4()}",
+        "iat": now,
+        "exp": now + GUEST_TOKEN_LIFETIME_SECONDS,
+    }
+    claims.update(overrides)
+    return claims
+
+
+@pytest.fixture
+def guest_token():
+    """A guest-shaped token signed by the test: guest_token(key=..., algorithm=...,
+    headers=..., **claim_overrides). Default: HS256 with base_config's SECRET_KEY."""
+    def _token(key=None, algorithm="HS256", headers=None, **overrides):
+        if key is None:
+            key = base_config()["SECRET_KEY"]
+        return jwt.encode(guest_claims(**overrides), key, algorithm=algorithm, headers=headers)
+    return _token
+
+
+@pytest.fixture
+def register_guest():
+    """register_guest(client) -> the token returned by `POST /auth/register-guest`
+    (checks 200 and the response shape `{"token": str}`)."""
+    def _register(client):
+        response = client.post("/auth/register-guest")
+        assert response.status_code == 200
+        token = response.json["token"]
+        assert isinstance(token, str) and token
+        return token
+    return _register

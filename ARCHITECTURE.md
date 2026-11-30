@@ -65,7 +65,7 @@ belongs to app.
 | POST | `/feedback-or-subscribe` | no | form: `name` (1–120 chars, required), `email` (valid email, required), `is_subscribe` (bool), `subject` (≤ 1200 chars), `message` (≤ 1200 chars) | 200, no body; 400 | store feedback |
 | GET | `/info` | no | — | 200: `{"version": str, "build_date": str}` | version and build date |
 | GET | `/auth/profile` | yes | — | 200: `{"username": str}`; 401 | the user's name |
-| POST | `/auth/register-guest` | no | — | 200: `{"guestJwt": str, "guestJwtBody": {"guestUserId": str, "expires": str}}` | create a guest user (rebuilt in Step 8) |
+| POST | `/auth/register-guest` | no | — | 200: `{"token": str}` | create a guest user; the token is valid for 3 hours |
 | GET | `/test/raise` | no | — | 500, exception logged | raises an error on purpose |
 
 400 = missing or invalid parameter or body; 401 = no identified user; 404 =
@@ -97,6 +97,7 @@ marked "auth"). Errors carry no body.
   | Issuer (`iss`) | Key | Algorithm | Claims checked | User id |
   |---|---|---|---|---|
   | `AWS_COGNITO_ISSUER` | the user pool's public keys from `AWS_COGNITO_JWKS_URL` | RS256 | `exp` (no leeway), `token_use` = `access`, `client_id` = `AWS_COGNITO_USER_POOL_CLIENT_ID` | the `username` claim |
+  | `vocabulary-srv` (guest tokens from `/auth/register-guest`) | `SECRET_KEY` | HS256 | `exp` (no leeway), `sub` starts with `guest:` | `sub` (`guest:<random id>`) |
 
   Unknown issuer, wrong signature or algorithm, expired token or a failed
   claim: the request is anonymous. Without `AWS_COGNITO_ISSUER`, Cognito
@@ -109,12 +110,17 @@ marked "auth"). Errors carry no body.
   to an "auth" endpoint gets 503.
 - A valid token can't be revoked before it expires; signing out only drops
   it in the browser.
-- `Guest-Authentication-Token: <jwt>` header (guest login, removed in Step 8):
-  the user is the JWT's `guestUserId`; the value `null` means anonymous.
+- Guest users: anyone may create one (the endpoint is public, also in
+  production). A guest is a user like any other, with their own word lists;
+  guest data is never cleaned up and creating guests isn't rate-limited
+  (technical debt, Q50, Q51).
 - No header: anonymous. An anonymous request to an "auth" endpoint gets 401.
 
 **Configuration keys** (`config.py`): `SQLALCHEMY_DATABASE_URI` (required),
-`SECRET_KEY` (required unless `TESTING` or `DEBUG`), `AWS_COGNITO_ISSUER`
+`SECRET_KEY` (signs guest tokens; required unless `TESTING` or `DEBUG`, in
+which case a random key is generated at start, so guest tokens become
+invalid after a restart; with several server processes, set it from
+outside so all share it), `AWS_COGNITO_ISSUER`
 (optional; `https://cognito-idp.<region>.amazonaws.com/<user pool id>`),
 `AWS_COGNITO_USER_POOL_CLIENT_ID` (compared with the token's `client_id`),
 `AWS_COGNITO_JWKS_URL` (optional; default
@@ -155,6 +161,7 @@ and turn errors into HTTP responses.
 | SRV-APP-7 | a configuration whose metadata file doesn't exist | the app is created | `FileNotFoundError` |
 | SRV-APP-8 | a database with data | `flask init-db` | all tables exist and are empty (existing data is deleted) |
 | SRV-APP-9 | the app | its routes and methods are compared with the endpoint table | every route (except Flask's built-in `/static/…`) is a row with its method, and every row's method and path exists in the app |
+| SRV-APP-10 | a configuration without `SECRET_KEY`, `DEBUG` true | the app is created and `POST /auth/register-guest` is called | the app starts; 200 with a token |
 
 ## auth
 
@@ -167,8 +174,8 @@ protected endpoints.
 | SRV-AUTH-2 | an access token for `alice`: `iss` = `AWS_COGNITO_ISSUER`, `token_use` `access`, the configured `client_id`, valid `exp`, signed RS256 with the key served at `AWS_COGNITO_JWKS_URL` (in tests: a test key pair in a local file) | `GET /auth/profile` with `Authorization: Bearer <token>` | 200, `{"username": "alice"}` |
 | SRV-AUTH-3 | the token of SRV-AUTH-2 changed in one way each: expired; signed with another key; `token_use` = `id`; another `client_id`; another `iss` | `GET /user-lists` with it | 401 each |
 | SRV-AUTH-4 | no auth header | `GET /auth/profile` | 401 |
-| SRV-AUTH-5 | a guest token from `POST /auth/register-guest` | `GET /user-lists` with it as `Guest-Authentication-Token` | 200, `[]` |
-| SRV-AUTH-6 | `Guest-Authentication-Token: null` | `GET /user-lists` | 401 |
+| SRV-AUTH-5 | a token from `POST /auth/register-guest` | `GET /auth/profile` and `GET /user-lists` with `Authorization: Bearer <token>` | 200, a `username` starting with `guest:`; 200, `[]` |
+| SRV-AUTH-6 | a token from `POST /auth/register-guest` | `GET /user-lists` with it as `Guest-Authentication-Token` and no `Authorization` header | 401 (the old header is no longer read) |
 | SRV-AUTH-7 | a token with the claims of SRV-AUTH-2, but HS256 with the user pool's public key as the secret | `GET /user-lists` with it | 401 |
 | SRV-AUTH-8 | `Authorization: Bearer other` (not a JWT) | `GET /user-lists` | 401 |
 | SRV-AUTH-9 | `AWS_COGNITO_JWKS_URL` can't be read, the token of SRV-AUTH-2 | `GET /user-lists` with it | 503 |
@@ -177,6 +184,10 @@ protected endpoints.
 | SRV-AUTH-12 | a running app | `GET /auth/sign_in` and `GET /auth/aws_cognito_redirect` | 404 each |
 | SRV-AUTH-13 | keys already loaded; then a new key is added to the key file (key rotation) | `GET /user-lists` with a token for `alice` signed with the new key | `AWS_COGNITO_JWKS_URL` is read once more; 200 |
 | SRV-AUTH-14 | a token with the claims of SRV-AUTH-2 and `alg` = `none`, without signature | `GET /user-lists` with it | 401 |
+| SRV-AUTH-15 | a guest token | `POST /clone-word-list?availableWordListId=1`, then `GET /pick-question` for the returned list | 200 each; a quiz round as in SRV-QUIZ-1 |
+| SRV-AUTH-16 | two guest tokens; only the first guest has cloned list 1, and `alice` has cloned list 2 | the second guest and `alice` call `GET /user-lists` | the second guest: `[]`; `alice`: only her list 2 |
+| SRV-AUTH-17 | a guest token changed in one way each: expired; signed with another key; signed RS256 with the test Cognito key but `iss` = `vocabulary-srv`; signed with `SECRET_KEY` but `sub` = `alice` (no `guest:` prefix); signed HS256 with `SECRET_KEY` but `iss` = `AWS_COGNITO_ISSUER` | `GET /user-lists` with it | 401 each |
+| SRV-AUTH-18 | — | `POST /auth/register-guest` | the returned token's `exp` is 3 hours after its `iat` |
 
 ## catalog
 
@@ -224,9 +235,6 @@ contract change (and needs a migration of existing data).
 
 ## Legacy
 
-- Guest login (`/auth/register-guest`, `Guest-Authentication-Token`): has a
-  contract until Step 8 removes it (Q6). Guest tokens' `expires` field is not
-  checked.
 - `dto` repeats the lib's quiz classes (`Flashcard`, `MultipleChoiceQuiz`,
   `QuizEntry`); the lib's are the ones actually serialized.
 
@@ -249,3 +257,8 @@ contract change (and needs a migration of existing data).
   without calling Cognito per request; signed-out tokens stay valid until
   they expire (Q5 extended, Q49, Q65, approved 2026-11-30).
 - The server-side Cognito login was removed (Q40).
+- Guest login is kept and rebuilt: the server issues guest tokens and checks
+  them with the same issuer check as Cognito tokens; the endpoint is public,
+  also in production (it can't forge tokens or reach other users' data; the
+  remaining risk is database growth, Q50, Q51) (Q6 revised, Q54, Q60,
+  approved 2026-11-30).

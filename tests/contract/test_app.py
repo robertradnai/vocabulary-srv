@@ -133,3 +133,12 @@ def test_srv_app_9(app):
     assert not missing_in_table and not missing_in_app, (
         f"routes missing in the endpoint table: {_format(missing_in_table) or 'none'}; "
         f"table rows missing in the app: {_format(missing_in_app) or 'none'}")
+
+
+def test_srv_app_10(make_app):
+    """the app starts; 200 with a token"""
+    app = make_app(DEBUG=True, TESTING=False, SECRET_KEY=None)
+    response = app.test_client().post("/auth/register-guest")
+    assert response.status_code == 200
+    token = response.json["token"]
+    assert isinstance(token, str) and token
