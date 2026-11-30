@@ -5,12 +5,10 @@ import sqlite3
 from pathlib import Path
 
 import pytest
-import yaml
 
 from vocabulary_srv import create_app
 
-OPENAPI_PATH = Path(__file__).resolve().parents[2] / "openapi.yaml"
-HTTP_METHODS = {"get", "put", "post", "delete", "options", "head", "patch", "trace"}
+ARCHITECTURE_PATH = Path(__file__).resolve().parents[2] / "ARCHITECTURE.md"
 
 
 def test_srv_app_1(client):
@@ -99,17 +97,39 @@ def _flask_routes(app):
     return routes
 
 
-def _documented_routes():
-    spec = yaml.safe_load(OPENAPI_PATH.read_text())
-    return {(path, method)
-            for path, item in spec["paths"].items()
-            for method in item
-            if method in HTTP_METHODS and method not in {"head", "options"}}
+ENDPOINT_TABLE_HEADER = ["Method", "Path", "Auth", "Request", "Responses", "Purpose"]
+
+
+def _cells(line):
+    return [cell.strip() for cell in line.strip().strip("|").split("|")]
+
+
+def _table_routes(text):
+    """(path, method) of every row of the endpoint table in `text`."""
+    lines = text.splitlines()
+    starts = [i for i, line in enumerate(lines)
+              if line.lstrip().startswith("|") and _cells(line) == ENDPOINT_TABLE_HEADER]
+    assert len(starts) == 1, \
+        f"expected exactly one endpoint table in ARCHITECTURE.md, found {len(starts)}"
+    routes = set()
+    for line in lines[starts[0] + 2:]:
+        if not line.lstrip().startswith("|"):
+            break
+        method, path = _cells(line)[:2]
+        routes.add((path.strip("`"), method.lower()))
+    return routes
+
+
+def _format(routes):
+    return ", ".join(f"{method.upper()} {path}" for path, method in sorted(routes))
 
 
 def test_srv_app_9(app):
-    """every route (except Flask's built-in `/static/…`) is documented with its methods, and every documented path and method exists"""
+    """every route (except Flask's built-in `/static/…`) is a row with its method, and every row's method and path exists in the app"""
     flask_routes = _flask_routes(app)
-    documented = _documented_routes()
-    assert flask_routes - documented == set(), "routes missing in openapi.yaml"
-    assert documented - flask_routes == set(), "documented routes missing in the app"
+    table_routes = _table_routes(ARCHITECTURE_PATH.read_text(encoding="utf-8"))
+    missing_in_table = flask_routes - table_routes
+    missing_in_app = table_routes - flask_routes
+    assert not missing_in_table and not missing_in_app, (
+        f"routes missing in the endpoint table: {_format(missing_in_table) or 'none'}; "
+        f"table rows missing in the app: {_format(missing_in_app) or 'none'}")

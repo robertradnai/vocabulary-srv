@@ -18,9 +18,9 @@ serves quiz rounds and records answers, and stores feedback.
 - Configured by: a `config.py` in the working directory, and the shared word
   lists (metadata YAML + CSV files) next to it; in production both come from
   vocabulary-config.
-- HTTP details (paths, parameters, payloads): `openapi.yaml`, written after
-  this document is approved (Q16). This document lists the endpoints and their
-  rules; where they differ, this document wins and `openapi.yaml` is fixed.
+- HTTP details (paths, parameters, payloads, status codes): the endpoint
+  table and JSON shapes under "Interfaces to other repos". They are the only
+  HTTP contract (Q16 revised).
 
 ## Components
 
@@ -54,30 +54,38 @@ belongs to app.
 
 **Endpoints** (front-end-facing; "auth" = needs an identified user):
 
-| Endpoint | Auth | Purpose |
-|---|---|---|
-| `GET /shared-lists` | no | all shared word lists |
-| `GET /user-lists` | yes | the user's own word lists with progress |
-| `POST /clone-word-list?availableWordListId=<int>` | yes | add a shared list to the user's lists (idempotent) |
-| `GET` or `POST /pick-question?userWordListId=<int>&wordPickStrategy=<str>` | yes | next quiz round of a user list |
-| `POST /answer-question?userWordListId=<int>`, body `{"answers": {"<rowKey>": true/false}}` | yes | record the answers of a round |
-| `POST /feedback-or-subscribe` (form: `name`, `email`, `is_subscribe`, `subject`, `message`) | no | store feedback |
-| `GET /info` | no | version and build date |
-| `GET /auth/profile` | yes | the user's name |
-| `POST /auth/register-guest` | no | create a guest user (removed in Step 8, Q6) |
-| `GET /auth/sign_in`, `GET /auth/aws_cognito_redirect` | no | server-side Cognito login flow; not used by the front end; legacy, removed in Step 8 (Q40) |
-| `GET /test/raise` | no | raises an error on purpose (tests error handling) |
+| Method | Path | Auth | Request | Responses | Purpose |
+|---|---|---|---|---|---|
+| GET | `/shared-lists` | no | — | 200: array of shared lists, in metadata-file order | all shared word lists |
+| GET | `/user-lists` | yes | — | 200: array of user lists (empty if none); 401 | the user's own word lists with progress |
+| POST | `/clone-word-list` | yes | query `availableWordListId` (int, required) | 200: the user list; 400; 401; 404 | add a shared list to the user's lists; returns the existing one if already added |
+| GET | `/pick-question` | yes | query `userWordListId` (int, required), `wordPickStrategy` (string, optional, ignored) | 200: quiz round; 400; 401; 404 | next quiz round of a user list |
+| POST | `/pick-question` | yes | as GET | as GET | as GET |
+| POST | `/answer-question` | yes | query `userWordListId` (int, required); JSON body `{"answers": {"<rowKey>": true/false}}` (required) | 200: answer result; 400; 401; 404 | record the answers of a round |
+| POST | `/feedback-or-subscribe` | no | form: `name` (1–120 chars, required), `email` (valid email, required), `is_subscribe` (bool), `subject` (≤ 1200 chars), `message` (≤ 1200 chars) | 200, no body; 400 | store feedback |
+| GET | `/info` | no | — | 200: `{"version": str, "build_date": str}` | version and build date |
+| GET | `/auth/profile` | yes | — | 200: `{"username": str}`; 401 | the user's name |
+| POST | `/auth/register-guest` | no | — | 200: `{"guestJwt": str, "guestJwtBody": {"guestUserId": str, "expires": str}}` | create a guest user (rebuilt in Step 8) |
+| GET | `/auth/sign_in` | no | — | 302 to the Cognito login page | legacy, no contract; removed in Step 8 (Q40) |
+| GET | `/auth/aws_cognito_redirect` | no | — | 200: HTML page that stores the token and redirects | legacy, no contract; removed in Step 8 (Q40) |
+| GET | `/test/raise` | no | — | 500, exception logged | raises an error on purpose |
+
+400 = missing or invalid parameter or body; 401 = no identified user; 404 =
+unknown word list, or one that belongs to another user. Errors carry no body.
 
 **JSON shapes** (camelCase):
-- Shared list: `availableWordListId`, `wordListDisplayName`, `description`,
-  `lang1`, `lang2`, `isAddedToUserWordLists` (always `false`),
-  `userWordListId` (always `null`), `csvFilename`.
+- Shared list: `availableWordListId` (int), `wordListDisplayName` (string),
+  `description` (string or `null`), `lang1` (language being learned),
+  `lang2` (learner's language), `isAddedToUserWordLists` (always `false`),
+  `userWordListId` (always `null`), `csvFilename` (string or `null`).
 - User list: the shared-list fields with `isAddedToUserWordLists: true`, its
-  own `userWordListId`, `csvFilename: null`, plus `progress` (0–1),
-  `createdAt` and `lastOpenedAt` (currently always `null`).
-- Quiz round: `{"quizList": [quiz entries], "learningProgress": <0–1>}`;
-  quiz entries are the lib's quiz-entry JSON, unchanged.
-- Answer result: `{"learningProgress": <0–1>}`.
+  own `userWordListId` (int), `csvFilename: null`, plus `progress` (number
+  0–1), `createdAt` and `lastOpenedAt` (string or `null`; currently always
+  `null`).
+- Quiz round: `{"quizList": [quiz entries], "learningProgress": <number
+  0–1>}`; quiz entries are the lib's quiz-entry JSON, unchanged (exactly one
+  of `question` and `flashcard` is non-null).
+- Answer result: `{"learningProgress": <number 0–1>}`.
 - Errors: status code only, no body.
 
 **Identifying the user** (auth):
@@ -126,7 +134,7 @@ and turn errors into HTTP responses.
 | SRV-APP-6 | a configuration without `SECRET_KEY`, `TESTING` and `DEBUG` false | the app is created | `ValueError` |
 | SRV-APP-7 | a configuration whose metadata file doesn't exist | the app is created | `FileNotFoundError` |
 | SRV-APP-8 | a database with data | `flask init-db` | all tables exist and are empty (existing data is deleted) |
-| SRV-APP-9 | the app | its routes and methods are compared with `openapi.yaml` | every route (except Flask's built-in `/static/…`) is documented with its methods, and every documented path and method exists |
+| SRV-APP-9 | the app | its routes and methods are compared with the endpoint table | every route (except Flask's built-in `/static/…`) is a row with its method, and every row's method and path exists in the app |
 
 ## auth
 
@@ -205,9 +213,9 @@ contract change (and needs a migration of existing data).
 - Client errors (Q39): 404 for unknown or foreign list ids, 400 for missing
   or invalid parameters and answer keys; `wordPickStrategy` is optional and
   ignored.
-- `openapi.yaml` is checked against the app's routes with PyYAML (already a
-  dependency); payload validation with `openapi-core` is not added for now
-  (Q16 narrowed, no new dependency).
+- The endpoint table in this document is the only HTTP contract;
+  `openapi.yaml` was removed (Q16 revised, 2026-11-30). SRV-APP-9 checks
+  the table against the app's routes (Q57).
 - persistence may use the lib's `WordList`, which it builds and returns
   (Q43, 2026-11-30).
 - Dependency rules are allow-lists ("Allowed internal", "Allowed external"):
