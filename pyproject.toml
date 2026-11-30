@@ -23,7 +23,7 @@ dependencies = [
     "SQLAlchemy==1.4.4",
     "psycopg2-binary",
     "gunicorn",
-    "PyJWT==2.0.1",
+    "PyJWT[crypto]==2.0.1",
     "requests",
     "requests-oauthlib",
     "PyYAML",

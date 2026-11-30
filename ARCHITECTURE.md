@@ -14,7 +14,7 @@ serves quiz rounds and records answers, and stores feedback.
 - Uses: **vocabulary-lib** (a copy of its `vocabulary` package is part of
   the server's Docker image, Q11): `wordlistquiz`, `dataaccess`, `WordList`.
   **Postgres** (SQLite in tests) for user word lists and feedback. **AWS
-  Cognito** to identify logged-in users.
+  Cognito**: the user pool's public keys, to check login tokens.
 - Configured by: a `config.py` in the working directory, and the shared word
   lists (metadata YAML + CSV files) next to it; in production both come from
   vocabulary-config.
@@ -39,7 +39,7 @@ anything not listed is forbidden; tests are not covered):
 | Component | Allowed internal | Allowed external |
 |---|---|---|
 | app | auth, api, persistence | Flask, click |
-| auth | — | Flask, Werkzeug, PyJWT, requests, requests-oauthlib |
+| auth | — | Flask, Werkzeug, PyJWT (with `cryptography`) |
 | catalog | dto | PyYAML |
 | api | auth, catalog, persistence (`dbrepository` only, not the tables in `dbmodels`), dto | Flask, WTForms, vocabulary-lib `wordlistquiz` |
 | dto | — | dataclasses-json, vocabulary-lib `WordList` |
@@ -66,12 +66,12 @@ belongs to app.
 | GET | `/info` | no | — | 200: `{"version": str, "build_date": str}` | version and build date |
 | GET | `/auth/profile` | yes | — | 200: `{"username": str}`; 401 | the user's name |
 | POST | `/auth/register-guest` | no | — | 200: `{"guestJwt": str, "guestJwtBody": {"guestUserId": str, "expires": str}}` | create a guest user (rebuilt in Step 8) |
-| GET | `/auth/sign_in` | no | — | 302 to the Cognito login page | legacy, no contract; removed in Step 8 (Q40) |
-| GET | `/auth/aws_cognito_redirect` | no | — | 200: HTML page that stores the token and redirects | legacy, no contract; removed in Step 8 (Q40) |
 | GET | `/test/raise` | no | — | 500, exception logged | raises an error on purpose |
 
 400 = missing or invalid parameter or body; 401 = no identified user; 404 =
-unknown word list, or one that belongs to another user. Errors carry no body.
+unknown word list, or one that belongs to another user; 503 = the Cognito
+keys can't be loaded (only requests carrying a Cognito token, on endpoints
+marked "auth"). Errors carry no body.
 
 **JSON shapes** (camelCase):
 - Shared list: `availableWordListId` (int), `wordListDisplayName` (string),
@@ -89,17 +89,37 @@ unknown word list, or one that belongs to another user. Errors carry no body.
 - Errors: status code only, no body.
 
 **Identifying the user** (auth):
-- `Authorization: <token>` header: the server asks Cognito
-  (`{AWS_COGNITO_DOMAIN}/oauth2/userInfo`) with that header; on HTTP 200 the
-  user is the returned `username`, otherwise the request is anonymous.
+- `Authorization: Bearer <JWT>` header: the server checks the token itself
+  and never calls Cognito per request. It reads the token's `iss` first and
+  checks the token only with that issuer's key and algorithm; the algorithm
+  is never taken from the token. Trusted issuers:
+
+  | Issuer (`iss`) | Key | Algorithm | Claims checked | User id |
+  |---|---|---|---|---|
+  | `AWS_COGNITO_ISSUER` | the user pool's public keys from `AWS_COGNITO_JWKS_URL` | RS256 | `exp` (no leeway), `token_use` = `access`, `client_id` = `AWS_COGNITO_USER_POOL_CLIENT_ID` | the `username` claim |
+
+  Unknown issuer, wrong signature or algorithm, expired token or a failed
+  claim: the request is anonymous. Without `AWS_COGNITO_ISSUER`, Cognito
+  tokens are anonymous too.
+- Cognito keys: downloaded from `AWS_COGNITO_JWKS_URL` on first use and kept
+  in memory. A token naming an unknown key id causes a new download, at
+  most one per 5 minutes counted from the previous download, so a key
+  rotation is picked up with one download. If a needed download fails (on
+  first use, or for an unknown key id), a request carrying a Cognito token
+  to an "auth" endpoint gets 503.
+- A valid token can't be revoked before it expires; signing out only drops
+  it in the browser.
 - `Guest-Authentication-Token: <jwt>` header (guest login, removed in Step 8):
   the user is the JWT's `guestUserId`; the value `null` means anonymous.
 - No header: anonymous. An anonymous request to an "auth" endpoint gets 401.
 
 **Configuration keys** (`config.py`): `SQLALCHEMY_DATABASE_URI` (required),
-`SECRET_KEY` (required unless `TESTING` or `DEBUG`), `AWS_COGNITO_DOMAIN`,
-`AWS_COGNITO_USER_POOL_CLIENT_ID`, `AWS_COGNITO_USER_POOL_CLIENT_SECRET`,
-`AWS_COGNITO_REDIRECT_URL`, `SHARED_WORKBOOKS_METADATA` (default
+`SECRET_KEY` (required unless `TESTING` or `DEBUG`), `AWS_COGNITO_ISSUER`
+(optional; `https://cognito-idp.<region>.amazonaws.com/<user pool id>`),
+`AWS_COGNITO_USER_POOL_CLIENT_ID` (compared with the token's `client_id`),
+`AWS_COGNITO_JWKS_URL` (optional; default
+`<AWS_COGNITO_ISSUER>/.well-known/jwks.json`; tests use a `file://` URL of
+a local file with test keys), `SHARED_WORKBOOKS_METADATA` (default
 `shared_collections_metadata.yml`), `SHARED_WORKBOOKS_PATH` (default
 `shared_collections`), `TESTING`, `DEBUG`. Paths are relative to the working
 directory.
@@ -144,11 +164,19 @@ protected endpoints.
 | ID | Given | When | Then |
 |---|---|---|---|
 | SRV-AUTH-1 | no auth header | `GET /user-lists`, `POST /clone-word-list`, `GET /pick-question`, `POST /answer-question` | 401 each |
-| SRV-AUTH-2 | Cognito userinfo (stubbed at the HTTP boundary) answers 200 with username `alice` | `GET /auth/profile` with an `Authorization` header | 200, `{"username": "alice"}` |
-| SRV-AUTH-3 | Cognito userinfo answers 401 | `GET /user-lists` with an `Authorization` header | 401 |
+| SRV-AUTH-2 | an access token for `alice`: `iss` = `AWS_COGNITO_ISSUER`, `token_use` `access`, the configured `client_id`, valid `exp`, signed RS256 with the key served at `AWS_COGNITO_JWKS_URL` (in tests: a test key pair in a local file) | `GET /auth/profile` with `Authorization: Bearer <token>` | 200, `{"username": "alice"}` |
+| SRV-AUTH-3 | the token of SRV-AUTH-2 changed in one way each: expired; signed with another key; `token_use` = `id`; another `client_id`; another `iss` | `GET /user-lists` with it | 401 each |
 | SRV-AUTH-4 | no auth header | `GET /auth/profile` | 401 |
 | SRV-AUTH-5 | a guest token from `POST /auth/register-guest` | `GET /user-lists` with it as `Guest-Authentication-Token` | 200, `[]` |
 | SRV-AUTH-6 | `Guest-Authentication-Token: null` | `GET /user-lists` | 401 |
+| SRV-AUTH-7 | a token with the claims of SRV-AUTH-2, but HS256 with the user pool's public key as the secret | `GET /user-lists` with it | 401 |
+| SRV-AUTH-8 | `Authorization: Bearer other` (not a JWT) | `GET /user-lists` | 401 |
+| SRV-AUTH-9 | `AWS_COGNITO_JWKS_URL` can't be read, the token of SRV-AUTH-2 | `GET /user-lists` with it | 503 |
+| SRV-AUTH-10 | keys already loaded | two requests within 5 minutes, each with a token naming a key id that isn't in the key file | `AWS_COGNITO_JWKS_URL` is read at most once more; both 401 |
+| SRV-AUTH-11 | no `AWS_COGNITO_ISSUER` configured, the token of SRV-AUTH-2 | `GET /user-lists` with it | 401 |
+| SRV-AUTH-12 | a running app | `GET /auth/sign_in` and `GET /auth/aws_cognito_redirect` | 404 each |
+| SRV-AUTH-13 | keys already loaded; then a new key is added to the key file (key rotation) | `GET /user-lists` with a token for `alice` signed with the new key | `AWS_COGNITO_JWKS_URL` is read once more; 200 |
+| SRV-AUTH-14 | a token with the claims of SRV-AUTH-2 and `alg` = `none`, without signature | `GET /user-lists` with it | 401 |
 
 ## catalog
 
@@ -196,9 +224,6 @@ contract change (and needs a migration of existing data).
 
 ## Legacy
 
-- `GET /auth/sign_in` and `GET /auth/aws_cognito_redirect` (server-side
-  Cognito login): not used by the front end, no contract, removed in Step 8
-  (Q40).
 - Guest login (`/auth/register-guest`, `Guest-Authentication-Token`): has a
   contract until Step 8 removes it (Q6). Guest tokens' `expires` field is not
   checked.
@@ -220,3 +245,7 @@ contract change (and needs a migration of existing data).
   (Q43, 2026-11-30).
 - Dependency rules are allow-lists ("Allowed internal", "Allowed external"):
   anything not listed is forbidden (Q45, approved 2026-11-30).
+- The server checks Cognito access tokens itself (signature and claims),
+  without calling Cognito per request; signed-out tokens stay valid until
+  they expire (Q5 extended, Q49, Q65, approved 2026-11-30).
+- The server-side Cognito login was removed (Q40).

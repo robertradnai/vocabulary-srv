@@ -6,12 +6,16 @@
 #
 certifi==2026.2.25
     # via requests
+cffi==2.1.1
+    # via cryptography
 charset-normalizer==3.4.7
     # via requests
 click==7.1.2
     # via
     #   flask
     #   vocabulary-srv (pyproject.toml)
+cryptography==3.4.8
+    # via pyjwt
 dataclasses-json==0.5.4
     # via vocabulary-srv (pyproject.toml)
 dnspython==2.1.0
@@ -65,8 +69,12 @@ packaging==26.0
     # via gunicorn
 psycopg2-binary==2.9.11
     # via vocabulary-srv (pyproject.toml)
+pycparser==3.11
+    # via cffi
 pyjwt==2.0.1
-    # via vocabulary-srv (pyproject.toml)
+    # via
+    #   pyjwt
+    #   vocabulary-srv (pyproject.toml)
 pyyaml==6.0.3
     # via vocabulary-srv (pyproject.toml)
 requests==2.33.1
