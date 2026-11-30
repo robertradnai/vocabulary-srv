@@ -16,15 +16,15 @@ Flask REST API of the vocabulary app: shared and user word lists, quizzes, auth,
 
 - `vocabulary_srv/__init__.py`: `create_app`, error handling, CLI command `flask init-db`; imports the generated, gitignored `buildinfo.py`.
 - `vocabulary_srv/routesforquiz.py`: quiz and word-list routes (blueprint).
-- `vocabulary_srv/user.py`: auth routes, guest and Cognito users, `login_required`.
+- `vocabulary_srv/user.py`: auth routes, guest users, Cognito token check, `login_required`.
 - `vocabulary_srv/wordcollections.py`: shared word lists read from the metadata YAML and CSV files.
 - `vocabulary_srv/models.py`, `dbmodels.py`, `dbrepository.py`: data classes, SQLAlchemy tables, DB access.
 - `scripts/live_test.py` (`make run`), `scripts/testconfig.py` (local config), `scripts/dockerconfig.py` (config for compose).
-- `tests/`: pytest (`test_srv_demo.py`, `conftest.py` with in-memory SQLite and `TESTING=True`, which mocks the Cognito userinfo call); data in `tests/testdata/`. `tests/contract/` will hold contract tests later; it is protected, do not edit.
+- `tests/`: pytest (`test_srv_demo.py`, `conftest.py` with in-memory SQLite and `TESTING=True`); data in `tests/testdata/`. `tests/contract/` will hold contract tests later; it is protected, do not edit.
 
 ## Configuration
 
-`config.py` in the working directory (Flask instance path = cwd). Keys: `SQLALCHEMY_DATABASE_URI`, `SECRET_KEY`, `AWS_COGNITO_DOMAIN`, `AWS_COGNITO_USER_POOL_CLIENT_ID`, `AWS_COGNITO_USER_POOL_CLIENT_SECRET`, `AWS_COGNITO_REDIRECT_URL`, optional `SHARED_WORKBOOKS_PATH` (default `shared_collections`) and `SHARED_WORKBOOKS_METADATA` (default `shared_collections_metadata.yml`).
+`config.py` in the working directory (Flask instance path = cwd). Keys: `SQLALCHEMY_DATABASE_URI`, `SECRET_KEY`, optional `AWS_COGNITO_ISSUER` (without it Cognito tokens are anonymous), `AWS_COGNITO_USER_POOL_CLIENT_ID`, optional `AWS_COGNITO_JWKS_URL` (default `<AWS_COGNITO_ISSUER>/.well-known/jwks.json`), optional `SHARED_WORKBOOKS_PATH` (default `shared_collections`) and `SHARED_WORKBOOKS_METADATA` (default `shared_collections_metadata.yml`).
 
 ## The lib
 

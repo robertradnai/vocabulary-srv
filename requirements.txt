@@ -4,12 +4,8 @@
 #
 #    pip-compile --output-file=requirements.txt --strip-extras pyproject.toml
 #
-certifi==2026.2.25
-    # via requests
 cffi==2.1.1
     # via cryptography
-charset-normalizer==3.4.7
-    # via requests
 click==7.1.2
     # via
     #   flask
@@ -33,9 +29,7 @@ greenlet==3.3.2
 gunicorn==25.3.0
     # via vocabulary-srv (pyproject.toml)
 idna==3.1
-    # via
-    #   email-validator
-    #   requests
+    # via email-validator
 itsdangerous==1.1.0
     # via
     #   flask
@@ -61,8 +55,6 @@ mypy-extensions==0.4.3
     # via typing-inspect
 ngram==4.0.3
     # via vocabulary-srv (pyproject.toml)
-oauthlib==3.3.1
-    # via requests-oauthlib
 openpyxl==3.0.5
     # via vocabulary-srv (pyproject.toml)
 packaging==26.0
@@ -77,12 +69,6 @@ pyjwt==2.0.1
     #   vocabulary-srv (pyproject.toml)
 pyyaml==6.0.3
     # via vocabulary-srv (pyproject.toml)
-requests==2.33.1
-    # via
-    #   requests-oauthlib
-    #   vocabulary-srv (pyproject.toml)
-requests-oauthlib==2.0.0
-    # via vocabulary-srv (pyproject.toml)
 sqlalchemy==1.4.4
     # via vocabulary-srv (pyproject.toml)
 stringcase==1.2.0
@@ -91,8 +77,6 @@ typing-extensions==4.15.0
     # via typing-inspect
 typing-inspect==0.6.0
     # via dataclasses-json
-urllib3==2.6.3
-    # via requests
 werkzeug==1.0.1
     # via
     #   flask

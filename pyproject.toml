@@ -24,8 +24,6 @@ dependencies = [
     "psycopg2-binary",
     "gunicorn",
     "PyJWT[crypto]==2.0.1",
-    "requests",
-    "requests-oauthlib",
     "PyYAML",
     "WTForms==2.3.3",
     "email-validator==1.1.2",  # used by WTForms Email validator

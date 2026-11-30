@@ -1,14 +1,18 @@
-import logging
-from typing import Optional, Callable
+import json
+import threading
+import time
+import urllib.request
+from typing import Optional
 
-from flask import request, current_app, g, Response, Blueprint, jsonify, session
-from werkzeug.utils import redirect
+from flask import request, current_app, g, Response, Blueprint, jsonify
 import jwt
+from jwt.algorithms import RSAAlgorithm
 import uuid
 import datetime
 import functools
-from requests_oauthlib import OAuth2Session
-import requests
+
+COGNITO_ALGORITHM = "RS256"  # fixed per issuer, never taken from the token
+KEY_REFRESH_INTERVAL_SECONDS = 5 * 60
 
 bp = Blueprint('auth', __name__, url_prefix='/auth')
 
@@ -24,39 +28,6 @@ def register_guest():
     current_app.logger.debug(f"JWT token created: {res['guestJwt']}")
 
     return jsonify(res)
-
-
-@bp.route("/sign_in", methods=("GET",))
-def oauth_test_sign_in():
-
-    # https://requests-oauthlib.readthedocs.io/en/latest/oauth2_workflow.html#web-application-flow
-    oauth2_session = OAuth2Session(current_app.config["AWS_COGNITO_USER_POOL_CLIENT_ID"],
-                                   redirect_uri=current_app.config["AWS_COGNITO_REDIRECT_URL"])
-    authorization_url, state = oauth2_session.authorization_url(current_app.config["AWS_COGNITO_DOMAIN"]+"/login")
-    session['oauth_state'] = state
-    return redirect(authorization_url)
-
-
-@bp.route('/aws_cognito_redirect')
-def aws_cognito_redirect():
-
-    oauth2_session = OAuth2Session(current_app.config["AWS_COGNITO_USER_POOL_CLIENT_ID"],
-                                   state=session['oauth_state'],
-                                   redirect_uri=current_app.config["AWS_COGNITO_REDIRECT_URL"])
-    token = oauth2_session.fetch_token(token_url=current_app.config["AWS_COGNITO_DOMAIN"]+"/oauth2/token",
-                                       client_secret=current_app.config["AWS_COGNITO_USER_POOL_CLIENT_SECRET"],
-                                       authorization_response=request.url)
-    access_token = token["access_token"]
-
-    returned_content = f"""
-    Redirecting after login...
-    <script>
-        localStorage.setItem('user_access_token', '{access_token}');
-        window.location.replace("/vocabulary");
-    </script> 
-    """
-
-    return Response(returned_content)
 
 
 class User:
@@ -102,15 +73,73 @@ def set_user(user: Optional[User]):
     g.user = user
 
 
+class KeysUnavailable(Exception):
+    """The Cognito public keys needed to check a token can't be loaded."""
+
+
+class CognitoKeys:
+    """The user pool's public keys, downloaded on first use and kept in memory.
+
+    An unknown key id causes a new download, at most one per
+    `refresh_interval` seconds counted from the previous such download (the
+    first-use download doesn't count), so a key rotation costs one download.
+    """
+
+    def __init__(self, url: str, refresh_interval: float = KEY_REFRESH_INTERVAL_SECONDS,
+                 clock=time.monotonic):
+        self._url = url
+        self._refresh_interval = refresh_interval
+        self._clock = clock
+        self._keys: Optional[dict] = None
+        self._last_refresh: Optional[float] = None
+        self._lock = threading.Lock()
+
+    def get(self, kid: str):
+        """Return the public key for `kid`, or None if the pool has no such key.
+
+        Raises KeysUnavailable if a needed download fails."""
+        with self._lock:
+            if self._keys is None:
+                self._keys = self._download()
+            elif kid not in self._keys and self._refresh_allowed():
+                self._last_refresh = self._clock()  # also after a failure: no hammering
+                self._keys = self._download()
+            return self._keys.get(kid)
+
+    def _refresh_allowed(self) -> bool:
+        return (self._last_refresh is None
+                or self._clock() - self._last_refresh >= self._refresh_interval)
+
+    def _download(self) -> dict:
+        try:
+            with urllib.request.urlopen(self._url, timeout=10) as response:
+                jwks = json.loads(response.read().decode("utf-8"))
+            return {jwk["kid"]: RSAAlgorithm.from_jwk(json.dumps(jwk))
+                    for jwk in jwks["keys"] if jwk.get("kty") == "RSA"}
+        except Exception as e:
+            current_app.logger.warning(f"Can't load the Cognito keys from {self._url}: {e}")
+            raise KeysUnavailable() from e
+
+
+def _cognito_keys() -> Optional[CognitoKeys]:
+    """The app's key cache; None if no AWS_COGNITO_ISSUER is configured."""
+    issuer = current_app.config.get("AWS_COGNITO_ISSUER")
+    if not issuer:
+        return None
+    if "cognito_keys" not in current_app.extensions:
+        url = current_app.config.get("AWS_COGNITO_JWKS_URL") or f"{issuer}/.well-known/jwks.json"
+        current_app.extensions["cognito_keys"] = CognitoKeys(url)
+    return current_app.extensions["cognito_keys"]
+
+
 def load_user():
 
     guest_token: Optional[str] = request.headers.get("Guest-Authentication-Token")
-    oauth_token: Optional[str] = request.headers.get("Authorization")
+    authorization: Optional[str] = request.headers.get("Authorization")
 
-    if oauth_token is not None:
-        request_func = requests.request if not current_app.config["TESTING"] \
-            else _mock_userinfo_response
-        set_user(load_oauth_user(request_func, oauth_token))
+    g.keys_unavailable = False
+    if authorization is not None:
+        set_user(load_cognito_user(authorization))
     elif guest_token is not None and guest_token != "null":
         current_app.logger.debug(f"Validating received guest-JWT: {guest_token}")
         set_user(GuestUserFactory.from_jwt(guest_token, current_app.config["SECRET_KEY"]))
@@ -119,28 +148,41 @@ def load_user():
         set_user(None)
 
 
-def load_oauth_user(request_func: Callable, authorization_header: str) -> Optional[User]:
+def load_cognito_user(authorization_header: str) -> Optional[User]:
+    """The user of a Cognito access token, or None (anonymous) if the token
+    isn't a valid one. Sets g.keys_unavailable if the keys couldn't be loaded."""
 
-    aws_oauth_endpoint = current_app.config["AWS_COGNITO_DOMAIN"]
-    resp = request_func("GET", f"{aws_oauth_endpoint}/oauth2/userInfo",
-                        headers={"Authorization": f"{authorization_header}"})
-
-    if resp.status_code == 200:
-        user_id = str(resp.json()["username"])
-        logging.debug(f"Got user from OAuth endpoint: {user_id}")
-        return User(user_id=user_id)
-
-    else:
+    scheme, _, token = authorization_header.partition(" ")
+    keys = _cognito_keys()
+    if scheme != "Bearer" or keys is None:
         return None
 
+    try:
+        # Unverified reads only to choose the issuer's key and algorithm; the
+        # signature is checked below before anything else is trusted.
+        header = jwt.get_unverified_header(token)
+        unverified = jwt.decode(token, options={"verify_signature": False})
+        if (unverified.get("iss") != current_app.config["AWS_COGNITO_ISSUER"]
+                or header.get("alg") != COGNITO_ALGORITHM or not header.get("kid")):
+            return None
+        key = keys.get(header["kid"])
+        if key is None:
+            return None
+        claims = jwt.decode(token, key, algorithms=[COGNITO_ALGORITHM],
+                            options={"require": ["exp"]})
+    except KeysUnavailable:
+        g.keys_unavailable = True
+        return None
+    except (jwt.PyJWTError, AttributeError):
+        return None
 
-def _mock_userinfo_response(request_type, url, headers):
-
-    class MockResponse():
-        status_code: int = 200
-        def json(self) -> dict:
-            return {"username": "test_user_1"}
-    return MockResponse()
+    client_id = current_app.config.get("AWS_COGNITO_USER_POOL_CLIENT_ID")
+    username = claims.get("username")
+    if (claims.get("token_use") != "access" or not client_id
+            or claims.get("client_id") != client_id
+            or not isinstance(username, str) or not username):
+        return None
+    return User(user_id=username)
 
 
 def login_required(view):
@@ -153,7 +195,7 @@ def login_required(view):
         #assert type(get_user()) is User
 
         if get_user() is None:
-            return Response(status=401)
+            return Response(status=503 if g.get("keys_unavailable") else 401)
         else:
             return view(**kwargs)
 
