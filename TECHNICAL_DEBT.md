@@ -6,6 +6,7 @@
 - pip-compile cannot run in `venv/` (pinned click 7.1.2 is too old for current pip-tools), so `make requirements` uses a separate `venv-tools/` (`Makefile`).
 - Unused packages were dropped from `requirements.txt` (Flask-Cors, Flask-Login, Flask-Principal, Flask-SQLAlchemy, Flask-WTF, passlib, blinker, six): nothing imports them. Check the Docker image once.
 - `scripts/live_test.py` deletes and recreates `instance/` on each run and leaves a TODO about the reloader.
+- `scripts/live_test.py` runs in development mode so that `scripts/testconfig.py` needs no committed `SECRET_KEY` (SRV-11); guest tokens do not survive a restart.
 - `make run` does not start Postgres itself; start it with `make -C ../vocabulary-config up-db` first.
 - `make run` and `make build` were not verified here: Docker was not accessible to the user in the build environment (`Makefile`).
 - No automatic dependency check (user decision Q46, 2026-11-30); the allow-list table in ARCHITECTURE.md is checked by the reviewer. Can be automated later (e.g. a small grimp-based check reading the table, or import-linter).

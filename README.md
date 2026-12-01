@@ -10,7 +10,7 @@ make setup
 
 ## Configuration and example run
 The app looks for `config.py` in the current working directory (keys: see `AGENTS.md`;
-example: `scripts/testconfig.py`).
+example: `scripts/testconfig.py`, without `SECRET_KEY`; in development mode the app generates one).
 ```shell script
 make -C ../vocabulary-config up-db   # Postgres in docker (config repo), then:
 make run      # app on localhost:5000

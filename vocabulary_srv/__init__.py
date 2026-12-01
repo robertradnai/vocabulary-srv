@@ -60,11 +60,13 @@ def create_app(test_config=None):
         app.logger.debug(exc_msg)  # Gunicorn doesn't print exception message, so I print it here additionally
         raise ValueError(exc_msg)
 
-    if app.config.get("SECRET_KEY") is None and (app.debug or app.testing):
+    # An empty key counts as missing: guest tokens signed with it could be forged.
+    secret_key_missing = not app.config.get("SECRET_KEY")
+    if secret_key_missing and (app.debug or app.testing):
         app.config["SECRET_KEY"] = os.urandom(24)
         app.logger.debug("Debug or test mode detected, generating secret key...")
 
-    if app.config.get("SECRET_KEY") is None and not (app.debug or app.testing):
+    if secret_key_missing and not (app.debug or app.testing):
         exc_msg = "Secret key isn't found in the provided configuration for production app!"
         app.logger.debug(exc_msg)
         raise ValueError(exc_msg)
