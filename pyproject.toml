@@ -7,30 +7,30 @@ name = "vocabulary-srv"
 version = "0.1.0"
 description = "Vocabulary app REST API"
 readme = "README.md"
-requires-python = "==3.10.*"
+requires-python = "==3.12.*"
 authors = [{ name = "Robert Radnai" }]
 # Direct dependencies. This includes the runtime dependencies of vocabulary-lib
 # (ngram, openpyxl, dataclasses-json), because the lib is copied into the
 # Docker image as source and not pip-installed there. requirements.txt is
 # compiled from this list (see `make requirements`).
 dependencies = [
-    "Flask==1.1.2",
-    "Jinja2==2.11.3",
-    "MarkupSafe==1.1.1",
-    "itsdangerous==1.1.0",
-    "Werkzeug==1.0.1",
-    "click==7.1.2",
-    "SQLAlchemy==1.4.4",
-    "psycopg2-binary",
-    "gunicorn",
-    "PyJWT[crypto]==2.0.1",
-    "PyYAML",
-    "WTForms==2.3.3",
-    "email-validator==1.1.2",  # used by WTForms Email validator
-    "dnspython==2.1.0",  # email-validator dependency, kept at the previous pin
+    "Flask==3.1.3",
+    "Jinja2==3.1.6",
+    "MarkupSafe==3.0.4",
+    "itsdangerous==2.2.0",
+    "Werkzeug==3.1.9",
+    "click==8.5.1",
+    "SQLAlchemy==2.0.58",  # 2.1 defaults postgresql:// to psycopg (v3), not psycopg2
+    "psycopg2-binary==2.9.13",
+    "gunicorn==27.0.1",
+    "PyJWT[crypto]==2.15.1",
+    "PyYAML==6.0.4",
+    "WTForms==3.3.2",
+    "email-validator==2.4.0",  # used by WTForms Email validator
+    "dnspython==2.9.2",  # email-validator dependency
     "ngram==4.0.3",
-    "openpyxl==3.0.5",
-    "dataclasses-json==0.5.4",
+    "openpyxl==3.1.5",
+    "dataclasses-json==0.6.7",
 ]
 
 [project.optional-dependencies]

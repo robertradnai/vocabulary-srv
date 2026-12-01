@@ -3,7 +3,7 @@ Introduction
 
 # User guide
 ## Installation
-Requires Python 3.10 and a checkout of `vocabulary-lib` next to this repository (`../vocabulary-lib`, or set `VOCABULARY_LIB`).
+Requires Python 3.12 and a checkout of `vocabulary-lib` next to this repository (`../vocabulary-lib`, or set `VOCABULARY_LIB`).
 ```shell script
 make setup
 ```
@@ -22,4 +22,4 @@ make run      # app on localhost:5000
 - `make build`: build the Docker image
 - Dependencies: edit `pyproject.toml`, then `make requirements`
 
-Python 3.10 (deadsnakes PPA: `python3.10`, `python3.10-venv`, `python3.10-dev`).
+Python 3.12 (deadsnakes PPA: `python3.12`, `python3.12-venv`, `python3.12-dev`).

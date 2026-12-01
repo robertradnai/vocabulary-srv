@@ -4,7 +4,7 @@ Flask REST API of the vocabulary app: shared and user word lists, quizzes, auth,
 
 ## Commands
 
-- `make setup`: create `venv/` (Python version from `requires-python` in `pyproject.toml`, 3.10), install `requirements.txt` and this package with dev tools. The lib is not installed: every target puts `$(VOCABULARY_LIB)` (default `../vocabulary-lib`) on `PYTHONPATH`. No `.env` needed; `.env` may override variables such as `VOCABULARY_LIB`.
+- `make setup`: create `venv/` (Python version from `requires-python` in `pyproject.toml`, 3.12), install `requirements.txt` and this package with dev tools. The lib is not installed: every target puts `$(VOCABULARY_LIB)` (default `../vocabulary-lib`) on `PYTHONPATH`. No `.env` needed; `.env` may override variables such as `VOCABULARY_LIB`.
 - `make check`: generates `vocabulary_srv/buildinfo.py`, runs flake8 (syntax errors/undefined names fail, other findings are warnings) and pytest; exit code 0 = pass.
 - Dependency rules are the allow-list table "Dependency rules" in `ARCHITECTURE.md`. There is no automatic check, so check imports you add against the table; a change of the table is a contract change.
 - `make test ARGS=<pytest args>`: run single tests, e.g. `make test ARGS=tests/test_srv_demo.py::test_feedback_subscribe`. Use it instead of calling pytest directly, so `PYTHONPATH` is set.

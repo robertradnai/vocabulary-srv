@@ -10,6 +10,5 @@ COPY vocabulary_srv ./vocabulary_srv
 COPY tmp/vocabulary ./vocabulary
 
 ENV FLASK_APP="vocabulary_srv:create_app()"
-ENV FLASK_ENV=production
 
 CMD gunicorn -w 4 -b 0.0.0.0:$PORT "$FLASK_APP"

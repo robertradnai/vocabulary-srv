@@ -132,7 +132,7 @@ def answer_question():
 
     user_word_list_id = get_int_arg("userWordListId")
     try:
-        answers = {int(k): v for k, v in request.json["answers"].items()}
+        answers = {int(k): v for k, v in request.get_json(silent=True)["answers"].items()}
     except (KeyError, TypeError, ValueError, AttributeError):
         abort(400)
 

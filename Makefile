@@ -44,7 +44,7 @@ test: setup update_version
 run: setup update_version
 	$(BIN)/python scripts/live_test.py
 
-# pip-compile runs in its own environment: it needs a newer click than requirements.txt pins.
+# pip-compile runs in its own environment (see TECHNICAL_DEBT.md).
 requirements:
 	$(PYTHON) -m venv venv-tools
 	venv-tools/bin/pip install --upgrade pip pip-tools

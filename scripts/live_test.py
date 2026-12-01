@@ -11,7 +11,7 @@ shutil.copy(os.path.join(scripts_dir, "testconfig.py"),
             os.path.join(scripts_dir, "..", "instance", "config.py"))
 
 os.chdir(os.path.join(scripts_dir, "..", "instance"))
-os.environ["FLASK_ENV"] = "development"
+os.environ["FLASK_DEBUG"] = "1"  # Flask 2.3+ ignores FLASK_ENV
 app = create_app()
 runner = app.test_cli_runner()
 result = runner.invoke(app.cli.get_command(cmd_name="init-db", ctx=app))
