@@ -58,18 +58,25 @@ belongs to app.
 |---|---|---|---|---|---|
 | GET | `/shared-lists` | no | — | 200: array of shared lists, in metadata-file order | all shared word lists |
 | GET | `/user-lists` | yes | — | 200: array of user lists (empty if none); 401 | the user's own word lists with progress |
-| POST | `/clone-word-list` | yes | query `availableWordListId` (int, required) | 200: the user list; 400; 401; 404 | add a shared list to the user's lists; returns the existing one if already added |
-| GET | `/pick-question` | yes | query `userWordListId` (int, required), `wordPickStrategy` (string, optional, ignored) | 200: quiz round; 400; 401; 404 | next quiz round of a user list |
-| POST | `/pick-question` | yes | as GET | as GET | as GET |
-| POST | `/answer-question` | yes | query `userWordListId` (int, required); JSON body `{"answers": {"<rowKey>": true/false}}` (required) | 200: answer result; 400; 401; 404 | record the answers of a round |
+| POST | `/user-lists` | yes | JSON body `{"sharedListId": int}` (required) | 201: the new user list; 200: the user list the user already had for this shared list; 400; 401; 404 | create a user list from a shared list (clone); a second call for the same shared list creates nothing |
+| GET | `/user-lists/{id}/quiz` | yes | — | 200: quiz round; 401; 404 | next quiz round of user list `{id}` |
+| POST | `/user-lists/{id}/answers` | yes | JSON body `{"answers": {"<rowKey>": true/false}}` (required) | 200: answer result; 400; 401; 404 | record the answers of a round of user list `{id}` |
+| POST | `/clone-word-list` | yes | query `availableWordListId` (int, required) | 200: the user list; 400; 401; 404 | deprecated, as `POST /user-lists`; removed in Step 16 |
+| GET | `/pick-question` | yes | query `userWordListId` (int, required), `wordPickStrategy` (string, optional, ignored) | 200: quiz round; 400; 401; 404 | deprecated, as `GET /user-lists/{id}/quiz`; removed in Step 16 |
+| POST | `/pick-question` | yes | as GET | as GET | deprecated; removed in Step 16 |
+| POST | `/answer-question` | yes | query `userWordListId` (int, required); JSON body `{"answers": {"<rowKey>": true/false}}` (required) | 200: answer result; 400; 401; 404 | deprecated, as `POST /user-lists/{id}/answers`; removed in Step 16 |
 | POST | `/feedback-or-subscribe` | no | form: `name` (1–120 chars, required), `email` (valid email, required), `is_subscribe` (bool), `subject` (≤ 1200 chars), `message` (≤ 1200 chars) | 200, no body; 400 | store feedback |
 | GET | `/info` | no | — | 200: `{"version": str, "build_date": str}` | version and build date |
 | GET | `/auth/profile` | yes | — | 200: `{"username": str}`; 401 | the user's name |
 | POST | `/auth/register-guest` | no | — | 200: `{"token": str}` | create a guest user; the token is valid for 3 hours |
 | GET | `/test/raise` | no | — | 500, exception logged | raises an error on purpose |
 
-400 = missing or invalid parameter or body; 401 = no identified user; 404 =
-unknown word list, or one that belongs to another user; 503 = the Cognito
+`{id}` is a user list's `userWordListId`. 400 = missing or invalid parameter
+or body (for `POST /user-lists`: no body, a body that isn't JSON or isn't
+sent as `application/json`, no `sharedListId`, or a `sharedListId` that
+isn't a JSON integer: `"1"`, `1.0` and `true` included);
+401 = no identified user; 404 = unknown shared list, unknown user list, one
+that belongs to another user, or a non-numeric `{id}`; 503 = the Cognito
 keys can't be loaded (only requests carrying a Cognito token, on endpoints
 marked "auth"). Errors carry no body.
 
@@ -170,7 +177,7 @@ protected endpoints.
 
 | ID | Given | When | Then |
 |---|---|---|---|
-| SRV-AUTH-1 | no auth header | `GET /user-lists`, `POST /clone-word-list`, `GET /pick-question`, `POST /answer-question` | 401 each |
+| SRV-AUTH-1 | no auth header | `GET /user-lists`, `POST /user-lists`, `GET /user-lists/1/quiz`, `POST /user-lists/1/answers` | 401 each |
 | SRV-AUTH-2 | an access token for `alice`: `iss` = `AWS_COGNITO_ISSUER`, `token_use` `access`, the configured `client_id`, valid `exp`, signed RS256 with the key served at `AWS_COGNITO_JWKS_URL` (in tests: a test key pair in a local file) | `GET /auth/profile` with `Authorization: Bearer <token>` | 200, `{"username": "alice"}` |
 | SRV-AUTH-3 | the token of SRV-AUTH-2 changed in one way each: expired; signed with another key; `token_use` = `id`; another `client_id`; another `iss` | `GET /user-lists` with it | 401 each |
 | SRV-AUTH-4 | no auth header | `GET /auth/profile` | 401 |
@@ -184,7 +191,7 @@ protected endpoints.
 | SRV-AUTH-12 | a running app | `GET /auth/sign_in` and `GET /auth/aws_cognito_redirect` | 404 each |
 | SRV-AUTH-13 | keys already loaded; then a new key is added to the key file (key rotation) | `GET /user-lists` with a token for `alice` signed with the new key | `AWS_COGNITO_JWKS_URL` is read once more; 200 |
 | SRV-AUTH-14 | a token with the claims of SRV-AUTH-2 and `alg` = `none`, without signature | `GET /user-lists` with it | 401 |
-| SRV-AUTH-15 | a guest token | `POST /clone-word-list?availableWordListId=1`, then `GET /pick-question` for the returned list | 200 each; a quiz round as in SRV-QUIZ-1 |
+| SRV-AUTH-15 | a guest token | `POST /user-lists` with `{"sharedListId": 1}`, then `GET /user-lists/<id>/quiz` for the returned list | 201; then 200 with a quiz round as in SRV-QUIZ-1 |
 | SRV-AUTH-16 | two guest tokens; only the first guest has cloned list 1, and `alice` has cloned list 2 | the second guest and `alice` call `GET /user-lists` | the second guest: `[]`; `alice`: only her list 2 |
 | SRV-AUTH-17 | a guest token changed in one way each: expired; signed with another key; signed RS256 with the test Cognito key but `iss` = `vocabulary-srv`; signed with `SECRET_KEY` but `sub` = `alice` (no `guest:` prefix); signed HS256 with `SECRET_KEY` but `iss` = `AWS_COGNITO_ISSUER` | `GET /user-lists` with it | 401 each |
 | SRV-AUTH-18 | — | `POST /auth/register-guest` | the returned token's `exp` is 3 hours after its `iat` |
@@ -206,26 +213,26 @@ same list.
 | ID | Given | When | Then |
 |---|---|---|---|
 | SRV-API-1 | user alice without lists | `GET /user-lists` | 200, `[]` |
-| SRV-API-2 | user alice | `POST /clone-word-list?availableWordListId=1` | 200, a user list with an integer `userWordListId`, `availableWordListId` 1, `isAddedToUserWordLists` true, `progress` 0.0, `csvFilename` null |
-| SRV-API-3 | alice has cloned list 1 | she clones list 1 again | 200, the same `userWordListId`; `GET /user-lists` still has 1 entry |
+| SRV-API-2 | user alice | `POST /user-lists` with `{"sharedListId": 1}` | 201, a user list with an integer `userWordListId`, `availableWordListId` 1, `isAddedToUserWordLists` true, `progress` 0.0, `csvFilename` null |
+| SRV-API-3 | alice has cloned list 1 | `POST /user-lists` with `{"sharedListId": 1}` again | 200, the same `userWordListId`; `GET /user-lists` still has 1 entry |
 | SRV-API-4 | alice has cloned lists 1 and 2 | `GET /user-lists` | 200, 2 entries |
-| SRV-API-5 | alice has cloned list 1 | bob calls `GET /user-lists`, then clones list 1 | bob's lists are `[]`; his clone gets a different `userWordListId` |
-| SRV-API-6 | alice | `POST /clone-word-list?availableWordListId=99` (no such list) | 404 (Q39) |
-| SRV-API-7 | alice | `POST /clone-word-list` without parameter | 400 (Q39) |
+| SRV-API-5 | alice has cloned list 1 | bob calls `GET /user-lists`, then `POST /user-lists` with `{"sharedListId": 1}` | bob's lists are `[]`; his clone gets 201 and a different `userWordListId` |
+| SRV-API-6 | alice | `POST /user-lists` with `{"sharedListId": 99}` (no such list) | 404 (Q39) |
+| SRV-API-7 | alice | `POST /user-lists` with no body; with `{}`; with `{"sharedListId": "1"}`; with `{"sharedListId": true}`; with `{"sharedListId": 1.0}`; with `{"sharedListId": 1}` sent as `text/plain` | 400 each, and no user list is created (Q39, Q99, Q102, Q103) |
 | SRV-API-8 | valid form data | `POST /feedback-or-subscribe` | 200; one more feedback entry is stored |
 | SRV-API-9 | form data with an invalid email, or an empty name | `POST /feedback-or-subscribe` | 400; nothing is stored |
+| SRV-API-10 | alice | the deprecated paths: `POST /clone-word-list?availableWordListId=1`, then `GET` and `POST /pick-question?userWordListId=<id>` and `POST /answer-question?userWordListId=<id>` with `{"answers": {"0": true}}` for the returned list | 200 each; the same user list as `POST /user-lists` returns for list 1; a quiz round; `learningProgress` ≈ 0.0333 (removed in Step 16) |
 
 ## api: quiz
 
 | ID | Given | When | Then |
 |---|---|---|---|
-| SRV-QUIZ-1 | alice's clone of the 15-word list 1, nothing answered | `GET /pick-question?userWordListId=<id>&wordPickStrategy=dummy` | 200, `quizList` with 10 entries (5 flashcards, then 5 questions, as in the lib's LIB-QUIZ-1), `learningProgress` 0.0 |
-| SRV-QUIZ-2 | as SRV-QUIZ-1 | the same request with `POST` | 200, same structure |
+| SRV-QUIZ-1 | alice's clone of the 15-word list 1, nothing answered | `GET /user-lists/<id>/quiz` | 200, `quizList` with 10 entries (5 flashcards, then 5 questions, as in the lib's LIB-QUIZ-1), `learningProgress` 0.0 |
 | SRV-QUIZ-3 | as SRV-QUIZ-1 | the questions' options are inspected | every option is a `lang1` expression of list 1 |
-| SRV-QUIZ-4 | as SRV-QUIZ-1 | `POST /answer-question?userWordListId=<id>` with `{"answers": {"0": true, "1": true}}` | 200, `learningProgress` = 2 × 0.5 / 15 ≈ 0.0667; `GET /user-lists` shows the same `progress`; the next `GET /pick-question` reports the same `learningProgress` |
-| SRV-QUIZ-5 | alice's list id | bob requests `GET /pick-question` or `POST /answer-question` for it | 404 (Q39) |
-| SRV-QUIZ-6 | alice's list id | `GET /pick-question?userWordListId=<id>` without `wordPickStrategy` | 200 (the parameter is optional and ignored, Q39) |
-| SRV-QUIZ-7 | alice's list of 15 words | answers for row key 999 | 400; progress unchanged (Q39) |
+| SRV-QUIZ-4 | as SRV-QUIZ-1 | `POST /user-lists/<id>/answers` with `{"answers": {"0": true, "1": true}}` | 200, `learningProgress` = 2 × 0.5 / 15 ≈ 0.0667; `GET /user-lists` shows the same `progress`; the next `GET /user-lists/<id>/quiz` reports the same `learningProgress` |
+| SRV-QUIZ-5 | alice's list id | bob calls `GET /user-lists/<id>/quiz` or `POST /user-lists/<id>/answers` with `{"answers": {"0": true}}` for it | 404 each; alice's progress unchanged (Q39) |
+| SRV-QUIZ-7 | alice's list of 15 words | `POST /user-lists/<id>/answers` with answers for row key 999 | 400; progress unchanged (Q39) |
+| SRV-QUIZ-8 | alice | `GET /user-lists/abc/quiz`, and `GET /user-lists/99999/quiz` (no such list) | 404 each (Q98) |
 
 ## dto and persistence
 
@@ -262,3 +269,9 @@ contract change (and needs a migration of existing data).
   also in production (it can't forge tokens or reach other users' data; the
   remaining risk is database growth, Q50, Q51) (Q6 revised, Q54, Q60,
   approved 2026-11-30).
+- Resource-style paths (Q88–Q90, Q98–Q100, approved 2026-12-05): plural
+  collections `/shared-lists`, `/user-lists`; a user list's quiz round and
+  answers are `/user-lists/{id}/quiz` and `/user-lists/{id}/answers`;
+  cloning is `POST /user-lists` with `{"sharedListId": …}` (201 when
+  created, 200 when the user already had it). JSON field names are
+  unchanged (Q92). The old paths are deprecated and removed in Step 16.

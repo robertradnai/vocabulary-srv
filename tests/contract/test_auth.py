@@ -10,9 +10,9 @@ from test_quiz import _assert_first_round
 def test_srv_auth_1(client):
     """401 each"""
     assert client.get("/user-lists").status_code == 401
-    assert client.post("/clone-word-list?availableWordListId=1").status_code == 401
-    assert client.get("/pick-question?userWordListId=1&wordPickStrategy=dummy").status_code == 401
-    assert client.post("/answer-question?userWordListId=1",
+    assert client.post("/user-lists", json={"sharedListId": 1}).status_code == 401
+    assert client.get("/user-lists/1/quiz").status_code == 401
+    assert client.post("/user-lists/1/answers",
                        json={"answers": {"0": True}}).status_code == 401
 
 
@@ -136,12 +136,12 @@ def test_srv_auth_14(cognito_client, cognito, bearer):
 
 
 def test_srv_auth_15(client, register_guest, bearer):
-    """200 each; a quiz round as in SRV-QUIZ-1"""
+    """201; then 200 with a quiz round as in SRV-QUIZ-1"""
     headers = bearer(register_guest(client))
-    clone = client.post("/clone-word-list?availableWordListId=1", headers=headers)
-    assert clone.status_code == 200
-    list_id = clone.json["userWordListId"]
-    response = client.get(f"/pick-question?userWordListId={list_id}", headers=headers)
+    created = client.post("/user-lists", headers=headers, json={"sharedListId": 1})
+    assert created.status_code == 201
+    list_id = created.json["userWordListId"]
+    response = client.get(f"/user-lists/{list_id}/quiz", headers=headers)
     assert response.status_code == 200
     _assert_first_round(response.json)
 

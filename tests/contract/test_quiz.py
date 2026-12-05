@@ -20,6 +20,20 @@ def alice_list(client, auth):
     return response.json["userWordListId"]
 
 
+@pytest.fixture
+def alice_user_list(client, auth):
+    """userWordListId of alice's user list of list 1, created with `POST /user-lists`."""
+    response = client.post("/user-lists", headers=auth("alice"), json={"sharedListId": 1})
+    assert response.status_code == 201
+    return response.json["userWordListId"]
+
+
+def _progress(client, auth, list_id):
+    """alice's `progress` of the given list, from `GET /user-lists`."""
+    lists = client.get("/user-lists", headers=auth("alice")).json
+    return next(e for e in lists if e["userWordListId"] == list_id)["progress"]
+
+
 def _assert_first_round(round_json):
     rows = _list1_rows()
     quiz_list = round_json["quizList"]
@@ -40,18 +54,9 @@ def _assert_first_round(round_json):
     assert round_json["learningProgress"] == 0.0
 
 
-def test_srv_quiz_1(client, auth, alice_list):
+def test_srv_quiz_1(client, auth, alice_user_list):
     """200, `quizList` with 10 entries (5 flashcards, then 5 questions, as in the lib's LIB-QUIZ-1), `learningProgress` 0.0"""
-    response = client.get(f"/pick-question?userWordListId={alice_list}&wordPickStrategy=dummy",
-                          headers=auth("alice"))
-    assert response.status_code == 200
-    _assert_first_round(response.json)
-
-
-def test_srv_quiz_2(client, auth, alice_list):
-    """200, same structure"""
-    response = client.post(f"/pick-question?userWordListId={alice_list}&wordPickStrategy=dummy",
-                           headers=auth("alice"))
+    response = client.get(f"/user-lists/{alice_user_list}/quiz", headers=auth("alice"))
     assert response.status_code == 200
     _assert_first_round(response.json)
 
@@ -70,48 +75,42 @@ def test_srv_quiz_3(client, auth, alice_list):
             assert option in lang1_expressions
 
 
-def test_srv_quiz_4(client, auth, alice_list):
-    """200, `learningProgress` = 2 × 0.5 / 15 ≈ 0.0667; `GET /user-lists` shows the same `progress`; the next `GET /pick-question` reports the same `learningProgress`"""
+def test_srv_quiz_4(client, auth, alice_user_list):
+    """200, `learningProgress` = 2 × 0.5 / 15 ≈ 0.0667; `GET /user-lists` shows the same `progress`; the next `GET /user-lists/<id>/quiz` reports the same `learningProgress`"""
     expected = 2 * 0.5 / 15
-    response = client.post(f"/answer-question?userWordListId={alice_list}",
+    response = client.post(f"/user-lists/{alice_user_list}/answers",
                            headers=auth("alice"), json={"answers": {"0": True, "1": True}})
     assert response.status_code == 200
     assert response.json["learningProgress"] == pytest.approx(expected)
 
-    lists = client.get("/user-lists", headers=auth("alice")).json
-    entry = next(e for e in lists if e["userWordListId"] == alice_list)
-    assert entry["progress"] == pytest.approx(expected)
+    assert _progress(client, auth, alice_user_list) == pytest.approx(expected)
 
-    next_round = client.get(f"/pick-question?userWordListId={alice_list}&wordPickStrategy=dummy",
-                            headers=auth("alice"))
+    next_round = client.get(f"/user-lists/{alice_user_list}/quiz", headers=auth("alice"))
     assert next_round.status_code == 200
     assert next_round.json["learningProgress"] == pytest.approx(expected)
 
 
-def test_srv_quiz_5(client, auth, alice_list):
-    """404"""
-    pick = client.get(f"/pick-question?userWordListId={alice_list}&wordPickStrategy=dummy",
-                      headers=auth("bob"))
-    assert pick.status_code == 404
-    answer = client.post(f"/answer-question?userWordListId={alice_list}",
-                         headers=auth("bob"), json={"answers": {"0": True}})
-    assert answer.status_code == 404
+def test_srv_quiz_5(client, auth, alice_user_list):
+    """404 each; alice's progress unchanged"""
+    before = _progress(client, auth, alice_user_list)
+    quiz = client.get(f"/user-lists/{alice_user_list}/quiz", headers=auth("bob"))
+    assert quiz.status_code == 404
+    answers = client.post(f"/user-lists/{alice_user_list}/answers",
+                          headers=auth("bob"), json={"answers": {"0": True}})
+    assert answers.status_code == 404
+    assert _progress(client, auth, alice_user_list) == before
 
 
-def test_srv_quiz_6(client, auth, alice_list):
-    """200 (the parameter is optional and ignored)"""
-    response = client.get(f"/pick-question?userWordListId={alice_list}", headers=auth("alice"))
-    assert response.status_code == 200
-
-
-def test_srv_quiz_7(client, auth, alice_list):
+def test_srv_quiz_7(client, auth, alice_user_list):
     """400; progress unchanged"""
-    def progress():
-        lists = client.get("/user-lists", headers=auth("alice")).json
-        return next(e for e in lists if e["userWordListId"] == alice_list)["progress"]
-
-    before = progress()
-    response = client.post(f"/answer-question?userWordListId={alice_list}",
+    before = _progress(client, auth, alice_user_list)
+    response = client.post(f"/user-lists/{alice_user_list}/answers",
                            headers=auth("alice"), json={"answers": {"999": True}})
     assert response.status_code == 400
-    assert progress() == before
+    assert _progress(client, auth, alice_user_list) == before
+
+
+def test_srv_quiz_8(client, auth):
+    """404 each"""
+    assert client.get("/user-lists/abc/quiz", headers=auth("alice")).status_code == 404
+    assert client.get("/user-lists/99999/quiz", headers=auth("alice")).status_code == 404
