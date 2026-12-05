@@ -6,14 +6,14 @@ Status: as-is architecture, approved by the user on 2026-11-30 (Step 5).
 
 The server is the REST API of the vocabulary app. It offers the shared word
 lists, lets a logged-in user clone a shared list into their own word lists,
-serves quiz rounds and records answers, and stores feedback.
+and serves quiz rounds and records answers.
 
 - Used by: **vocabulary-frontend**, through `/api/vocabulary/…` (the front
   end's dev proxy and nginx strip that prefix; the server's own paths start
   at `/`).
 - Uses: **vocabulary-lib** (a copy of its `vocabulary` package is part of
   the server's Docker image, Q11): `wordlistquiz`, `dataaccess`, `WordList`.
-  **Postgres** (SQLite in tests) for user word lists and feedback. **AWS
+  **Postgres** (SQLite in tests) for user word lists. **AWS
   Cognito**: the user pool's public keys, to check login tokens.
 - Configured by: a `config.py` in the working directory, and the shared word
   lists (metadata YAML + CSV files) next to it; in production both come from
@@ -29,9 +29,9 @@ serves quiz rounds and records answers, and stores feedback.
 | app | `vocabulary_srv/__init__.py` | Create the app from configuration, check it, register the other components, turn errors into HTTP responses, `/info`, `flask init-db` |
 | auth | `vocabulary_srv/user.py` | Identify the user of a request; protect endpoints; `/auth/*` endpoints |
 | catalog | `vocabulary_srv/wordcollections.py` | Read the shared word lists from the metadata YAML |
-| api | `vocabulary_srv/routesforquiz.py` | Word-list, quiz and feedback endpoints |
+| api | `vocabulary_srv/routesforquiz.py` | Word-list and quiz endpoints |
 | dto | `vocabulary_srv/models.py` | Response data classes (camelCase JSON) |
-| persistence | `vocabulary_srv/dbrepository.py`, `dbmodels.py` | Store and load user word lists, their progress, and feedback |
+| persistence | `vocabulary_srv/dbrepository.py`, `dbmodels.py` | Store and load user word lists and their progress |
 
 Dependency rules (allow-list: a component may use only what its row lists;
 anything not listed is forbidden; tests are not covered):
@@ -41,7 +41,7 @@ anything not listed is forbidden; tests are not covered):
 | app | auth, api, persistence | Flask, click |
 | auth | — | Flask, Werkzeug, PyJWT (with `cryptography`) |
 | catalog | dto | PyYAML |
-| api | auth, catalog, persistence (`dbrepository` only, not the tables in `dbmodels`), dto | Flask, WTForms, vocabulary-lib `wordlistquiz` |
+| api | auth, catalog, persistence (`dbrepository` only, not the tables in `dbmodels`), dto | Flask, vocabulary-lib `wordlistquiz` |
 | dto | — | dataclasses-json, vocabulary-lib `WordList` |
 | persistence | dto | SQLAlchemy, vocabulary-lib `WordList`, `wordlistquiz`, `dataaccess` |
 | all components | — | Python standard library |
@@ -61,15 +61,9 @@ belongs to app.
 | POST | `/user-lists` | yes | JSON body `{"sharedListId": int}` (required) | 201: the new user list; 200: the user list the user already had for this shared list; 400; 401; 404 | create a user list from a shared list (clone); a second call for the same shared list creates nothing |
 | GET | `/user-lists/{id}/quiz` | yes | — | 200: quiz round; 401; 404 | next quiz round of user list `{id}` |
 | POST | `/user-lists/{id}/answers` | yes | JSON body `{"answers": {"<rowKey>": true/false}}` (required) | 200: answer result; 400; 401; 404 | record the answers of a round of user list `{id}` |
-| POST | `/clone-word-list` | yes | query `availableWordListId` (int, required) | 200: the user list; 400; 401; 404 | deprecated, as `POST /user-lists`; removed in Step 16 |
-| GET | `/pick-question` | yes | query `userWordListId` (int, required), `wordPickStrategy` (string, optional, ignored) | 200: quiz round; 400; 401; 404 | deprecated, as `GET /user-lists/{id}/quiz`; removed in Step 16 |
-| POST | `/pick-question` | yes | as GET | as GET | deprecated; removed in Step 16 |
-| POST | `/answer-question` | yes | query `userWordListId` (int, required); JSON body `{"answers": {"<rowKey>": true/false}}` (required) | 200: answer result; 400; 401; 404 | deprecated, as `POST /user-lists/{id}/answers`; removed in Step 16 |
-| POST | `/feedback-or-subscribe` | no | form: `name` (1–120 chars, required), `email` (valid email, required), `is_subscribe` (bool), `subject` (≤ 1200 chars), `message` (≤ 1200 chars) | 200, no body; 400 | store feedback |
 | GET | `/info` | no | — | 200: `{"version": str, "build_date": str}` | version and build date |
 | GET | `/auth/profile` | yes | — | 200: `{"username": str}`; 401 | the user's name |
 | POST | `/auth/register-guest` | no | — | 200: `{"token": str}` | create a guest user; the token is valid for 3 hours |
-| GET | `/test/raise` | no | — | 500, exception logged | raises an error on purpose |
 
 `{id}` is a user list's `userWordListId`. 400 = missing or invalid parameter
 or body (for `POST /user-lists`: no body, a body that isn't JSON or isn't
@@ -149,8 +143,9 @@ format, in `SHARED_WORKBOOKS_PATH`).
   `lang1`, `lang2`, `flashcards_csv` (the CSV text, copied at clone time),
   `learning_progress_json` (the lib's progress JSON, `null` until the first
   answer).
-- `feedback`: `id`, `submitted_at`, `name`, `email`, `is_subscribe`,
-  `subject`, `message`.
+- The `feedback` table was removed (Q94). An existing database drops it by
+  hand once: `DROP TABLE feedback;` (the user, when deploying Step 16,
+  Q101).
 
 ## app
 
@@ -162,7 +157,7 @@ and turn errors into HTTP responses.
 | SRV-APP-1 | a running app | `GET /info` | 200, JSON with `version` and `build_date` |
 | SRV-APP-2 | a running app | `GET /does-not-exist` | 404 |
 | SRV-APP-3 | a running app | `DELETE /shared-lists` | 405 |
-| SRV-APP-4 | a running app | `GET /test/raise` | 500, empty body, the exception is logged |
+| SRV-APP-4 | an app to which the test adds a route that raises an exception | that route is called | 500, empty body, the exception is logged (Q95) |
 | SRV-APP-5 | a configuration without `SQLALCHEMY_DATABASE_URI` | the app is created | `ValueError` |
 | SRV-APP-6 | a configuration without `SECRET_KEY`, `TESTING` and `DEBUG` false | the app is created | `ValueError` |
 | SRV-APP-7 | a configuration whose metadata file doesn't exist | the app is created | `FileNotFoundError` |
@@ -206,7 +201,7 @@ Responsibility: offer the shared word lists defined in the metadata YAML.
 
 ## api
 
-Responsibility: the user's word lists, quiz rounds and answers, and feedback.
+Responsibility: the user's word lists, quiz rounds and answers.
 The pool of wrong answer options for a list is all `lang1` expressions of the
 same list.
 
@@ -219,9 +214,7 @@ same list.
 | SRV-API-5 | alice has cloned list 1 | bob calls `GET /user-lists`, then `POST /user-lists` with `{"sharedListId": 1}` | bob's lists are `[]`; his clone gets 201 and a different `userWordListId` |
 | SRV-API-6 | alice | `POST /user-lists` with `{"sharedListId": 99}` (no such list) | 404 (Q39) |
 | SRV-API-7 | alice | `POST /user-lists` with no body; with `{}`; with `{"sharedListId": "1"}`; with `{"sharedListId": true}`; with `{"sharedListId": 1.0}`; with `{"sharedListId": 1}` sent as `text/plain` | 400 each, and no user list is created (Q39, Q99, Q102, Q103) |
-| SRV-API-8 | valid form data | `POST /feedback-or-subscribe` | 200; one more feedback entry is stored |
-| SRV-API-9 | form data with an invalid email, or an empty name | `POST /feedback-or-subscribe` | 400; nothing is stored |
-| SRV-API-10 | alice | the deprecated paths: `POST /clone-word-list?availableWordListId=1`, then `GET` and `POST /pick-question?userWordListId=<id>` and `POST /answer-question?userWordListId=<id>` with `{"answers": {"0": true}}` for the returned list | 200 each; the same user list as `POST /user-lists` returns for list 1; a quiz round; `learningProgress` ≈ 0.0333 (removed in Step 16) |
+| SRV-API-11 | a running app and a logged-in user | `POST /clone-word-list?availableWordListId=1`, `GET /pick-question?userWordListId=1`, `POST /pick-question?userWordListId=1`, `POST /answer-question?userWordListId=1`, `POST /feedback-or-subscribe`, `GET /test/raise` | 404 each |
 
 ## api: quiz
 
@@ -251,8 +244,7 @@ contract change (and needs a migration of existing data).
   server with the lib version in `../vocabulary-lib` on `feature/restructuring`.
 - Errors carry no body; the front end reacts to the status code only.
 - Client errors (Q39): 404 for unknown or foreign list ids, 400 for missing
-  or invalid parameters and answer keys; `wordPickStrategy` is optional and
-  ignored.
+  or invalid parameters and answer keys.
 - The endpoint table in this document is the only HTTP contract;
   `openapi.yaml` was removed (Q16 revised, 2026-11-30). SRV-APP-9 checks
   the table against the app's routes (Q57).
@@ -274,4 +266,5 @@ contract change (and needs a migration of existing data).
   answers are `/user-lists/{id}/quiz` and `/user-lists/{id}/answers`;
   cloning is `POST /user-lists` with `{"sharedListId": …}` (201 when
   created, 200 when the user already had it). JSON field names are
-  unchanged (Q92). The old paths are deprecated and removed in Step 16.
+  unchanged (Q92). The old paths were removed in Step 16, together with
+  the legacy feedback endpoint, its table and `/test/raise` (Q91, Q94).

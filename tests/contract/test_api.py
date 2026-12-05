@@ -1,28 +1,8 @@
-"""Contract tests for the api component: word lists and feedback (SRV-API-*)."""
-
-import pytest
-
-from vocabulary_srv.dbrepository import FeedbackRepository
-
-
-def _clone(client, headers, available_id):
-    return client.post(f"/clone-word-list?availableWordListId={available_id}", headers=headers)
+"""Contract tests for the api component: word lists and quizzes (SRV-API-*)."""
 
 
 def _create_user_list(client, headers, shared_id):
     return client.post("/user-lists", headers=headers, json={"sharedListId": shared_id})
-
-
-def _assert_quiz_round(round_json):
-    assert isinstance(round_json["quizList"], list) and round_json["quizList"]
-    for entry in round_json["quizList"]:
-        assert (entry["question"] is None) != (entry["flashcard"] is None)
-    assert 0.0 <= round_json["learningProgress"] <= 1.0
-
-
-def _feedback_count(app):
-    with app.app_context():
-        return FeedbackRepository.get_count()
 
 
 def test_srv_api_1(client, auth):
@@ -105,44 +85,27 @@ def test_srv_api_7(client, auth):
     assert lists.json == []
 
 
-def test_srv_api_8(app, client):
-    """200; one more feedback entry is stored"""
-    before = _feedback_count(app)
-    response = client.post("/feedback-or-subscribe", data={
-        "name": "Alice", "email": "alice@example.com", "is_subscribe": "y",
-        "subject": "Hello", "message": "Nice app"})
-    assert response.status_code == 200
-    assert _feedback_count(app) == before + 1
-
-
-def test_srv_api_9(app, client):
-    """400; nothing is stored"""
-    before = _feedback_count(app)
-    invalid_email = client.post("/feedback-or-subscribe", data={
-        "name": "Alice", "email": "not-an-email", "subject": "Hello", "message": "Hi"})
-    assert invalid_email.status_code == 400
-    empty_name = client.post("/feedback-or-subscribe", data={
-        "name": "", "email": "alice@example.com", "subject": "Hello", "message": "Hi"})
-    assert empty_name.status_code == 400
-    assert _feedback_count(app) == before
-
-
-def test_srv_api_10(client, auth):
-    """200 each; the same user list as `POST /user-lists` returns for list 1; a quiz round; `learningProgress` ≈ 0.0333"""
+def test_srv_api_11(client, auth):
+    """404 each"""
     headers = auth("alice")
-    clone = _clone(client, headers, 1)
-    assert clone.status_code == 200
-    list_id = clone.json["userWordListId"]
-    assert _create_user_list(client, headers, 1).json == clone.json
-
-    get_round = client.get(f"/pick-question?userWordListId={list_id}", headers=headers)
-    assert get_round.status_code == 200
-    _assert_quiz_round(get_round.json)
-    post_round = client.post(f"/pick-question?userWordListId={list_id}", headers=headers)
-    assert post_round.status_code == 200
-    _assert_quiz_round(post_round.json)
-
-    answer = client.post(f"/answer-question?userWordListId={list_id}", headers=headers,
-                         json={"answers": {"0": True}})
-    assert answer.status_code == 200
-    assert answer.json["learningProgress"] == pytest.approx(1 * 0.5 / 15)
+    # Alice owns user list 1, so a still-existing old route would answer 200, not 404.
+    created = _create_user_list(client, headers, 1)
+    assert created.status_code == 201
+    assert created.json["userWordListId"] == 1
+    statuses = {
+        "POST /clone-word-list": client.post(
+            "/clone-word-list?availableWordListId=1", headers=headers).status_code,
+        "GET /pick-question": client.get(
+            "/pick-question?userWordListId=1", headers=headers).status_code,
+        "POST /pick-question": client.post(
+            "/pick-question?userWordListId=1", headers=headers).status_code,
+        "POST /answer-question": client.post(
+            "/answer-question?userWordListId=1", headers=headers,
+            json={"answers": {"0": True}}).status_code,
+        "POST /feedback-or-subscribe": client.post(
+            "/feedback-or-subscribe", headers=headers, data={
+                "name": "Alice", "email": "alice@example.com", "is_subscribe": "y",
+                "subject": "Hello", "message": "Nice app"}).status_code,
+        "GET /test/raise": client.get("/test/raise", headers=headers).status_code,
+    }
+    assert statuses == {request: 404 for request in statuses}

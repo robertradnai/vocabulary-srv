@@ -29,13 +29,22 @@ def test_srv_app_3(client):
     assert client.delete("/shared-lists").status_code == 405
 
 
-def test_srv_app_4(client, caplog):
+def test_srv_app_4(make_app, caplog):
     """500, empty body, the exception is logged"""
+    app = make_app()
+
+    # Registered before the app's first request, as Flask requires.
+    @app.route("/contract-test/raise")
+    def contract_test_raise():
+        raise RuntimeError("raised on purpose by SRV-APP-4")
+
     with caplog.at_level(logging.ERROR):
-        response = client.get("/test/raise")
+        response = app.test_client().get("/contract-test/raise")
     assert response.status_code == 500
     assert response.data == b""
     assert any(record.exc_info is not None and record.levelno >= logging.ERROR
+               and isinstance(record.exc_info[1], RuntimeError)
+               and str(record.exc_info[1]) == "raised on purpose by SRV-APP-4"
                for record in caplog.records)
 
 
