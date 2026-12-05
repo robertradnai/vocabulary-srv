@@ -67,8 +67,8 @@ def test_srv_app_8(make_app, auth, tmp_path):
     db_file = tmp_path / "contract.db"
     app = make_app(SQLALCHEMY_DATABASE_URI=f"sqlite:///{db_file}")
     client = app.test_client()
-    assert client.post("/clone-word-list?availableWordListId=1",
-                       headers=auth("alice")).status_code == 200
+    assert client.post("/user-lists", headers=auth("alice"),
+                       json={"sharedListId": 1}).status_code == 201
     assert client.post("/feedback-or-subscribe",
                        data={"name": "Alice", "email": "alice@example.com"}).status_code == 200
 

@@ -150,10 +150,10 @@ def test_srv_auth_16(client, register_guest, auth, bearer):
     """the second guest: `[]`; `alice`: only her list 2"""
     first_guest = bearer(register_guest(client))
     second_guest = bearer(register_guest(client))
-    assert client.post("/clone-word-list?availableWordListId=1",
-                       headers=first_guest).status_code == 200
-    assert client.post("/clone-word-list?availableWordListId=2",
-                       headers=auth("alice")).status_code == 200
+    assert client.post("/user-lists", headers=first_guest,
+                       json={"sharedListId": 1}).status_code == 201
+    assert client.post("/user-lists", headers=auth("alice"),
+                       json={"sharedListId": 2}).status_code == 201
 
     second = client.get("/user-lists", headers=second_guest)
     assert second.status_code == 200

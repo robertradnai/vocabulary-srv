@@ -60,19 +60,23 @@ def get_own_word_list(user_word_list_id: int):
     return entries[0].word_list
 
 
-@bp.route("/clone-word-list", methods=('POST',))
-@login_required
-def clone_shared():
+def get_shared_list_id_from_body() -> int:
+    """`sharedListId` of a JSON body sent as `application/json`; 400 otherwise.
 
-    """
-        This endpoint takes the chosen available word list ID. If the chosen list hasn't been
-        added to the user's own word list, this will be performed and some basic
-        reference and information about it will be returned to the client. If the chosen list has
-        been added earlier, then the information of this list will be returned,
-        without adding the list to the user's word lists again.
-    """
+    Only a JSON integer counts: `"1"`, `1.0` and `true` don't (bool is an int
+    in Python, hence the exact type check)."""
+    if request.mimetype != 'application/json':
+        abort(400)
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict) or type(body.get('sharedListId')) is not int:
+        abort(400)
+    return body['sharedListId']
 
-    av_wl_id = get_int_arg('availableWordListId')
+
+def clone_shared_list(av_wl_id: int):
+    """The user's list of the shared list `av_wl_id` and whether it was created
+    now; an existing one is returned without creating another. 404 if the
+    shared list doesn't exist."""
     user_id = get_user().id
 
     existing_wls: List[WordListEntry] = WLRepository \
@@ -83,34 +87,40 @@ def clone_shared():
         raise ValueError(f'Illegal state: av. word list {av_wl_id} has been'
                          f'added to user ID {user_id} more than once!')
 
-    wl_present = bool(len(existing_wls))
-    if wl_present:
-        user_list_meta = existing_wls[0].meta
-    else:
-        av_list_meta = get_available_list_meta_from_id(av_wl_id)
-        wl_csv_path = os.path.join(current_app.instance_path,
-                                          current_app.config["SHARED_WORKBOOKS_PATH"],
-                                          av_list_meta.csv_filename)
-        if not os.path.exists(wl_csv_path):
-            return Response(status=404)
+    if existing_wls:
+        return existing_wls[0].meta, False
 
-        with open(wl_csv_path) as f:
-            flashcards_csv_str = f.read()
+    av_list_meta = get_available_list_meta_from_id(av_wl_id)
+    wl_csv_path = os.path.join(current_app.instance_path,
+                               current_app.config["SHARED_WORKBOOKS_PATH"],
+                               av_list_meta.csv_filename)
+    if not os.path.exists(wl_csv_path):
+        abort(404)
 
-        user_list_meta = WLRepository \
-            .create_item(av_list_meta, flashcards_csv_str, user_id, False)
+    with open(wl_csv_path) as f:
+        flashcards_csv_str = f.read()
 
+    return WLRepository.create_item(av_list_meta, flashcards_csv_str, user_id, False), True
+
+
+@bp.route('/user-lists', methods=('POST',))
+@login_required
+def create_user_list():
+    user_list_meta, created = clone_shared_list(get_shared_list_id_from_body())
+    return jsonify(user_list_meta.to_dict()), 201 if created else 200
+
+
+@bp.route("/clone-word-list", methods=('POST',))
+@login_required
+def clone_shared():
+    """Deprecated form of `POST /user-lists` (removed in Step 16); always 200."""
+    user_list_meta, _ = clone_shared_list(get_int_arg('availableWordListId'))
     return jsonify(user_list_meta.to_dict())
 
 
-@bp.route('/pick-question', methods=('POST', 'GET'))
-@login_required
-def pick_question():
-
-    user_word_list_id = get_int_arg("userWordListId")
-    # Optional and ignored (Q39); the lib still expects a value.
-    pick_strategy = request.args.get("wordPickStrategy", "")
-
+def quiz_round(user_word_list_id: int, pick_strategy: str = ""):
+    """Next quiz round of the user's list as a response; 404 for an unknown
+    or foreign list."""
     word_list = get_own_word_list(user_word_list_id)
 
     def generate_alternatives(word_list):
@@ -126,11 +136,25 @@ def pick_question():
                                          learning_progress=learning_progress).to_dict())
 
 
-@bp.route('/answer-question', methods=('POST',))
+@bp.route('/user-lists/<int:id>/quiz', methods=('GET',))
 @login_required
-def answer_question():
+def get_quiz_round(id: int):
+    return quiz_round(id)
 
+
+@bp.route('/pick-question', methods=('POST', 'GET'))
+@login_required
+def pick_question():
+    """Deprecated form of `GET /user-lists/{id}/quiz` (removed in Step 16)."""
     user_word_list_id = get_int_arg("userWordListId")
+    # Optional and ignored (Q39); the lib still expects a value.
+    return quiz_round(user_word_list_id, request.args.get("wordPickStrategy", ""))
+
+
+def record_answers(user_word_list_id: int):
+    """Record the answers of the JSON body for the user's list; 400 for a
+    missing or invalid body or an unknown row key, 404 for an unknown or
+    foreign list. Nothing is recorded unless all answers are valid."""
     try:
         answers = {int(k): v for k, v in request.get_json(silent=True)["answers"].items()}
     except (KeyError, TypeError, ValueError, AttributeError):
@@ -148,9 +172,20 @@ def answer_question():
     WLRepository.update_learning_progress(
         user_word_list_id, get_user().id, word_list_updated)
 
-    res = {"learningProgress": learning_progress}
+    return jsonify({"learningProgress": learning_progress})
 
-    return jsonify(res)
+
+@bp.route('/user-lists/<int:id>/answers', methods=('POST',))
+@login_required
+def post_answers(id: int):
+    return record_answers(id)
+
+
+@bp.route('/answer-question', methods=('POST',))
+@login_required
+def answer_question():
+    """Deprecated form of `POST /user-lists/{id}/answers` (removed in Step 16)."""
+    return record_answers(get_int_arg("userWordListId"))
 
 
 @bp.route("/feedback-or-subscribe", methods=('POST',))

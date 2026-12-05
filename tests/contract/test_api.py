@@ -57,8 +57,8 @@ def test_srv_api_3(client, auth):
 
 def test_srv_api_4(client, auth):
     """200, 2 entries"""
-    _clone(client, auth("alice"), 1)
-    _clone(client, auth("alice"), 2)
+    assert _create_user_list(client, auth("alice"), 1).status_code == 201
+    assert _create_user_list(client, auth("alice"), 2).status_code == 201
     response = client.get("/user-lists", headers=auth("alice"))
     assert response.status_code == 200
     assert len(response.json) == 2

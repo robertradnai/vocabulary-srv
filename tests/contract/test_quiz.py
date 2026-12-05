@@ -13,14 +13,6 @@ def _list1_rows():
 
 
 @pytest.fixture
-def alice_list(client, auth):
-    """userWordListId of alice's clone of list 1."""
-    response = client.post("/clone-word-list?availableWordListId=1", headers=auth("alice"))
-    assert response.status_code == 200
-    return response.json["userWordListId"]
-
-
-@pytest.fixture
 def alice_user_list(client, auth):
     """userWordListId of alice's user list of list 1, created with `POST /user-lists`."""
     response = client.post("/user-lists", headers=auth("alice"), json={"sharedListId": 1})
@@ -61,11 +53,10 @@ def test_srv_quiz_1(client, auth, alice_user_list):
     _assert_first_round(response.json)
 
 
-def test_srv_quiz_3(client, auth, alice_list):
+def test_srv_quiz_3(client, auth, alice_user_list):
     """every option is a `lang1` expression of list 1"""
     lang1_expressions = {row[0] for row in _list1_rows()}
-    response = client.get(f"/pick-question?userWordListId={alice_list}&wordPickStrategy=dummy",
-                          headers=auth("alice"))
+    response = client.get(f"/user-lists/{alice_user_list}/quiz", headers=auth("alice"))
     assert response.status_code == 200
     questions = [entry["question"] for entry in response.json["quizList"] if entry["question"]]
     assert questions
