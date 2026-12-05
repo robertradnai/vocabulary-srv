@@ -1,4 +1,3 @@
-from datetime import datetime
 from typing import Optional, List
 
 from sqlalchemy.orm import sessionmaker, scoped_session
@@ -8,7 +7,7 @@ from vocabulary import WordList, wordlistquiz
 from vocabulary.dataaccess import build_word_list_csv, save_word_list_learning_progress_json
 
 from .models import WordListMeta, UserWordListMeta, WordListEntry
-from .dbmodels import Base, WordListsTable, Feedback
+from .dbmodels import Base, WordListsTable
 
 engine = None
 Session = scoped_session(sessionmaker())
@@ -106,19 +105,3 @@ class WLRepository:
 
         Session().commit()
 
-
-class FeedbackRepository:
-    @staticmethod
-    def insert(name, email, is_subscribe, subject, message):
-        entry = Feedback(name=name,
-                            submitted_at=datetime.now(),
-                            email=email,
-                            is_subscribe=is_subscribe,
-                            subject=subject,
-                            message=message)
-        Session().add(entry)
-        Session().commit()
-    
-    @staticmethod
-    def get_count():
-        return Session().query(Feedback).count()

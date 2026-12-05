@@ -78,21 +78,17 @@ def test_srv_app_8(make_app, auth, tmp_path):
     client = app.test_client()
     assert client.post("/user-lists", headers=auth("alice"),
                        json={"sharedListId": 1}).status_code == 201
-    assert client.post("/feedback-or-subscribe",
-                       data={"name": "Alice", "email": "alice@example.com"}).status_code == 200
 
     def count(table):
         with sqlite3.connect(db_file) as conn:
             return conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
 
     assert count("word_lists_table") == 1
-    assert count("feedback") == 1
 
     result = app.test_cli_runner().invoke(args=["init-db"])
     assert result.exit_code == 0, result.output
 
     assert count("word_lists_table") == 0
-    assert count("feedback") == 0
 
 
 def _flask_routes(app):

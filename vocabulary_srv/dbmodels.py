@@ -19,13 +19,3 @@ class WordListsTable(Base):
     flashcards_csv = Column(UnicodeText) #
     learning_progress_json = Column(UnicodeText) #
 
-
-class Feedback(Base):
-    __tablename__ = 'feedback'
-    id = Column(Integer, primary_key=True)
-    submitted_at = Column(DateTime)
-    name = Column(String)
-    email = Column(String)
-    is_subscribe = Column(Boolean)
-    subject = Column(String)
-    message = Column(String)

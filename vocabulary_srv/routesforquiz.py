@@ -1,16 +1,15 @@
 import os
 from typing import List
 
-from flask import Blueprint, jsonify, request, current_app, Response, abort
+from flask import Blueprint, jsonify, request, current_app, abort
 from vocabulary import wordlistquiz
 from vocabulary.wordlistquiz import create_quiz_round, submit_answers
-from wtforms import Form, StringField, BooleanField, validators
 
 from .models import WordListMeta, PickQuestionsResponse, WordListEntry
 from .wordcollections import show_shared_collections
 
 from .user import login_required, load_user, get_user
-from .dbrepository import WLRepository, FeedbackRepository
+from .dbrepository import WLRepository
 
 bp = Blueprint('vocabulary', __name__, url_prefix='/')
 bp.before_app_request(load_user)
@@ -32,14 +31,6 @@ def get_user_lists():
     word_list_entries = WLRepository.get_word_list_entries(user_id=get_user().id)
     return jsonify([entry.meta.to_dict() for entry in word_list_entries])
     # TODO the output is not properly tested!
-
-
-def get_int_arg(name: str) -> int:
-    """Required integer query parameter; 400 if missing or not an integer."""
-    try:
-        return int(request.args[name])
-    except (KeyError, ValueError):
-        abort(400)
 
 
 def get_available_list_meta_from_id(word_list_id: int) -> WordListMeta:
@@ -110,15 +101,7 @@ def create_user_list():
     return jsonify(user_list_meta.to_dict()), 201 if created else 200
 
 
-@bp.route("/clone-word-list", methods=('POST',))
-@login_required
-def clone_shared():
-    """Deprecated form of `POST /user-lists` (removed in Step 16); always 200."""
-    user_list_meta, _ = clone_shared_list(get_int_arg('availableWordListId'))
-    return jsonify(user_list_meta.to_dict())
-
-
-def quiz_round(user_word_list_id: int, pick_strategy: str = ""):
+def quiz_round(user_word_list_id: int):
     """Next quiz round of the user's list as a response; 404 for an unknown
     or foreign list."""
     word_list = get_own_word_list(user_word_list_id)
@@ -129,7 +112,7 @@ def quiz_round(user_word_list_id: int, pick_strategy: str = ""):
             alternatives.append(flashcard.lang1)
         return alternatives
 
-    quiz_entries = create_quiz_round(word_list, pick_strategy, generate_alternatives(word_list))
+    quiz_entries = create_quiz_round(word_list, "", generate_alternatives(word_list))
     learning_progress = wordlistquiz.get_learning_progress(word_list)
 
     return jsonify(PickQuestionsResponse(quiz_list=quiz_entries,
@@ -140,15 +123,6 @@ def quiz_round(user_word_list_id: int, pick_strategy: str = ""):
 @login_required
 def get_quiz_round(id: int):
     return quiz_round(id)
-
-
-@bp.route('/pick-question', methods=('POST', 'GET'))
-@login_required
-def pick_question():
-    """Deprecated form of `GET /user-lists/{id}/quiz` (removed in Step 16)."""
-    user_word_list_id = get_int_arg("userWordListId")
-    # Optional and ignored (Q39); the lib still expects a value.
-    return quiz_round(user_word_list_id, request.args.get("wordPickStrategy", ""))
 
 
 def record_answers(user_word_list_id: int):
@@ -179,37 +153,3 @@ def record_answers(user_word_list_id: int):
 @login_required
 def post_answers(id: int):
     return record_answers(id)
-
-
-@bp.route('/answer-question', methods=('POST',))
-@login_required
-def answer_question():
-    """Deprecated form of `POST /user-lists/{id}/answers` (removed in Step 16)."""
-    return record_answers(get_int_arg("userWordListId"))
-
-
-@bp.route("/feedback-or-subscribe", methods=('POST',))
-def feedback_subscribe():
-    form = FeedbackForm(request.form)
-    if not form.validate():
-        return Response(status=400)
-    else:
-        FeedbackRepository.insert(name=form.name.data,
-                                  email=form.email.data,
-                                  is_subscribe=form.is_subscribe.data,
-                                  subject=form.subject.data,
-                                  message=form.message.data)
-        return Response(status=200)
-
-
-class FeedbackForm(Form):
-    name = StringField('name', [validators.Length(min=1, max=120)])
-    email = StringField('email', [validators.email()])
-    is_subscribe = BooleanField('is_subscribe')
-    subject = StringField('subject', [validators.Length(min=0, max=1200)])
-    message = StringField('message', [validators.Length(min=0, max=1200)])
-
-
-@bp.route('/test/raise', methods=('GET',))
-def throw_error():
-    raise RuntimeError("This is an intentionally raised test exception.")

@@ -36,7 +36,7 @@ check: setup update_version
 	cd vocabulary_srv && ../$(BIN)/flake8 . --count --exit-zero --max-complexity=10 --max-line-length=127 --statistics
 	$(BIN)/pytest
 
-# Single tests: make test ARGS=tests/test_srv_demo.py::test_feedback_subscribe
+# Single tests: make test ARGS=tests/test_srv_demo.py::test_demo_quiz
 test: setup update_version
 	$(BIN)/pytest $(ARGS)
 

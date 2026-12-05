@@ -1,5 +1,4 @@
 from vocabulary_srv import create_app
-from vocabulary_srv.dbrepository import FeedbackRepository
 from flask.wrappers import Response
 import jwt
 
@@ -17,11 +16,11 @@ def run_test_cycle(client, chosen_available_word_list_id):
 
     # Adding the word list twice should result in only one added list
     client.post(
-        f'/clone-word-list?availableWordListId={chosen_available_word_list_id}',
+        '/user-lists', json={"sharedListId": chosen_available_word_list_id},
         headers={'Authorization': f'Bearer {guest_jwt}'})
 
     r_clone_word_list = client.post(
-        f'/clone-word-list?availableWordListId={chosen_available_word_list_id}',
+        '/user-lists', json={"sharedListId": chosen_available_word_list_id},
         headers={'Authorization': f'Bearer {guest_jwt}'})
     user_word_list_id = r_clone_word_list.json["userWordListId"]
     assert type(user_word_list_id) is int
@@ -34,15 +33,14 @@ def run_test_cycle(client, chosen_available_word_list_id):
 
     # Adding another word list
     client.post(
-        f'/clone-word-list?availableWordListId=2',
+        '/user-lists', json={"sharedListId": 2},
         headers={'Authorization': f'Bearer {guest_jwt}'})
     r_get_user_lists_2 = client.get(
         f'/user-lists', headers={'Authorization': f'Bearer {guest_jwt}'})
     assert 2 == len(r_get_user_lists_2.json)
 
-    r_quiz = client.post(f'/pick-question?userWordListId={user_word_list_id}'
-                         f'&wordPickStrategy=dummy',
-                         headers={'Authorization': f'Bearer {guest_jwt}'})
+    r_quiz = client.get(f'/user-lists/{user_word_list_id}/quiz',
+                        headers={'Authorization': f'Bearer {guest_jwt}'})
 
     quiz_list = r_quiz.json['quizList']
     for quiz in quiz_list:
@@ -55,8 +53,7 @@ def run_test_cycle(client, chosen_available_word_list_id):
     answers = {2: True, 3: True, 4: True}
 
     # Submit batch answer
-    r_submit_answer = client.post(f'/answer-question?userWordListId={user_word_list_id}'
-                                  f'&wordPickStrategy=dummy',
+    r_submit_answer = client.post(f'/user-lists/{user_word_list_id}/answers',
                                   headers={'Authorization': f'Bearer {guest_jwt}'},
                                   json={"answers": answers})
 
@@ -101,30 +98,3 @@ def test_demo_quiz(client):
                           options={"verify_signature": False})
     assert not get_user_id(test_data) == get_user_id(test_data_2)
 
-
-def test_raise_error(client):
-    client.get('/test/raise')
-    # TODO add assertion
-
-
-def test_feedback_subscribe(app):
-    # See https://werkzeug.palletsprojects.com/en/1.0.x/test/#werkzeug.test.EnvironBuilder
-    # for parameters
-
-    with app.app_context():
-        assert FeedbackRepository.get_count() == 0  # No entries in the table
-
-    form_data = {"name": "Aladar", "email": "aladar@example.com", "is_subscribe": True,
-                 "subject": "some subject", "message": "some message"}
-    r_feedback: Response = app.test_client().post("/feedback-or-subscribe", data=form_data)
-
-    form_data_bad_email = {"name": "Aladar", "email": "invalid email", "is_subscribe": True,
-                           "subject": "some subject", "message": "some message"}
-
-    r_bad_email: Response = app.test_client().post("/feedback-or-subscribe", data=form_data_bad_email)
-
-    assert r_feedback.status_code == 200
-    assert r_bad_email.status_code == 400
-
-    with app.app_context():
-        assert FeedbackRepository.get_count() == 1  # Exactly one entry in the table
