@@ -20,7 +20,7 @@ Flask REST API of the vocabulary app: shared and user word lists, quizzes, auth,
 - `vocabulary_srv/wordcollections.py`: shared word lists read from the metadata YAML and CSV files.
 - `vocabulary_srv/models.py`, `dbmodels.py`, `dbrepository.py`: data classes, SQLAlchemy tables, DB access.
 - `scripts/live_test.py` (`make run`), `scripts/testconfig.py` (local config).
-- `tests/`: pytest (`test_srv_demo.py`, `conftest.py` with in-memory SQLite and `TESTING=True`); data in `tests/testdata/`. `tests/contract/` holds the contract tests; agents may change their code (fixtures, helpers, adjustments) as long as every test still checks everything its row in `ARCHITECTURE.md` says, and report each change (see root `AGENTS.md`).
+- `tests/`: pytest (`test_srv_demo.py`, `conftest.py` with in-memory SQLite and `TESTING=True`); data in `tests/testdata/`. A contract test is identified by its row ID in the test name; the existing ones are in `tests/contract/`, new ones may go into any test file (name `test_<row_id>` or `test_<row_id>_<suffix>`; `tests/contract/test_coverage.py` checks one test per row across `tests/`). Agents may change their code (fixtures, helpers, adjustments) as long as every test still checks everything its row in `ARCHITECTURE.md` says, and report each change (see root `AGENTS.md`).
 
 ## Configuration
 

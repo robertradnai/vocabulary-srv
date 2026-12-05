@@ -7,7 +7,9 @@ from pathlib import Path
 CONTRACT_DIR = Path(__file__).resolve().parent
 ARCHITECTURE = CONTRACT_DIR.parents[1] / "ARCHITECTURE.md"
 ROW_ID = re.compile(r"^\|\s*(SRV-[A-Z]+-[0-9]+)\s*\|")
-ROW_TEST = re.compile(r"^test_srv_[a-z]+_[0-9]+$")
+# A contract test is named test_<row id> or test_<row id>_<suffix>, in any test file under tests/.
+ROW_TEST = re.compile(r"^(test_srv_[a-z]+_[0-9]+)(?:_.*)?$")
+TESTS_DIR = CONTRACT_DIR.parent
 
 
 def _row_ids():
@@ -21,11 +23,13 @@ def _row_ids():
 
 def _row_test_names():
     names = Counter()
-    for path in CONTRACT_DIR.glob("*.py"):
+    for path in sorted(TESTS_DIR.rglob("test_*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and ROW_TEST.match(node.name):
-                names[node.name] += 1
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                match = ROW_TEST.match(node.name)
+                if match:
+                    names[match.group(1)] += 1
     return names
 
 
