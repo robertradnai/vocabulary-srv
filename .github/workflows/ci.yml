@@ -1,0 +1,80 @@
+# Checks every push and pull request; pushes to develop and main then publish
+# the image (vocabulary-config/ARCHITECTURE.md, "Docker images").
+name: CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+    # The lib sits next to the srv checkout, so VOCABULARY_LIB=../vocabulary-lib works
+    - uses: actions/checkout@v4
+      with:
+        path: vocabulary-srv
+    - uses: actions/checkout@v4
+      with:
+        repository: robertradnai/vocabulary-lib
+        ref: feature/restructuring
+        path: vocabulary-lib
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version-file: vocabulary-srv/pyproject.toml
+    - name: Run checks
+      working-directory: vocabulary-srv
+      run: make check PYTHON=python
+
+  publish:
+    needs: check
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    # Runs of one branch publish one after the other, in push order.
+    concurrency:
+      group: publish-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        path: vocabulary-srv
+    - uses: actions/checkout@v4
+      with:
+        repository: robertradnai/vocabulary-lib
+        ref: feature/restructuring
+        path: vocabulary-lib
+    # Checks of quick pushes run in parallel and old runs can be re-run, so only
+    # the branch's newest commit may move snapshot-<branch>; every build gets sha-<commit>.
+    - name: Is this commit still the branch head?
+      id: head
+      working-directory: vocabulary-srv
+      run: |
+        head=$(git ls-remote origin "refs/heads/${GITHUB_REF_NAME}" | cut -f1)
+        if [ "$head" = "$GITHUB_SHA" ]; then latest=true; else latest=false; fi
+        echo "branch head $head, this build $GITHUB_SHA, latest=$latest"
+        echo "latest=$latest" >> "$GITHUB_OUTPUT"
+    - name: Build Docker image
+      working-directory: vocabulary-srv
+      run: make build
+    - uses: docker/metadata-action@v5
+      id: meta
+      with:
+        images: robertradnai/vocabulary_srv
+        flavor: latest=false
+        tags: |
+          type=sha
+          type=raw,value=snapshot-${{ github.ref_name }},enable=${{ steps.head.outputs.latest }}
+    - uses: docker/login-action@v3
+      with:
+        username: ${{ secrets.DOCKERHUB_USERNAME }}
+        password: ${{ secrets.DOCKERHUB_TOKEN }}
+    - name: Tag and push Docker image
+      env:
+        TAGS: ${{ steps.meta.outputs.tags }}
+      run: |
+        for tag in $TAGS; do
+          docker tag vocabulary_srv:snapshot "$tag"
+          docker push "$tag"
+        done

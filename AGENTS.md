@@ -5,16 +5,17 @@ Flask REST API of the vocabulary app: shared and user word lists, quizzes, auth,
 ## Commands
 
 - `make setup`: create `venv/` (Python version from `requires-python` in `pyproject.toml`, 3.12), install `requirements.txt` and this package with dev tools. The lib is not installed: every target puts `$(VOCABULARY_LIB)` (default `../vocabulary-lib`) on `PYTHONPATH`. No `.env` needed; `.env` may override variables such as `VOCABULARY_LIB`.
-- `make check`: generates `vocabulary_srv/buildinfo.py`, runs flake8 (syntax errors/undefined names fail, other findings are warnings) and pytest; exit code 0 = pass.
+- `make check`: runs flake8 (syntax errors/undefined names fail, other findings are warnings) and pytest; exit code 0 = pass.
 - Dependency rules are the allow-list table "Dependency rules" in `ARCHITECTURE.md`. There is no automatic check, so check imports you add against the table; a change of the table is a contract change.
 - `make test ARGS=<pytest args>`: run single tests, e.g. `make test ARGS=tests/test_srv_demo.py::test_demo_quiz`. Use it instead of calling pytest directly, so `PYTHONPATH` is set.
 - `make run`: run the app on localhost:5000 against Postgres on localhost (`scripts/live_test.py`, config `scripts/testconfig.py`, which accepts Cognito tokens of the development user pool, like the front end's default build). Start the database first with `make -C ../vocabulary-config up-db` (Postgres from the config repo's compose stack; `make -C ../vocabulary-config down` removes it).
-- `make build`: (passes the Python version from `pyproject.toml` as build argument) copy `$(VOCABULARY_LIB)/vocabulary` into `tmp/vocabulary` and build the Docker image `vocabulary_srv:snapshot`. `make publish` (CI only) tags `vocabulary_srv:snapshot` and pushes it. The compose stack lives in `vocabulary-config`.
+- `make build`: (passes the Python version from `pyproject.toml` as build argument) copy `$(VOCABULARY_LIB)/vocabulary` into `tmp/vocabulary` and build the Docker image `vocabulary_srv:snapshot`. The compose stack lives in `vocabulary-config`.
+- CI (`.github/workflows/ci.yml`): job `check` runs `make check` on every push and pull request; on pushes to `develop` and `main`, after a passing check, job `publish` runs `make build` and pushes `robertradnai/vocabulary_srv` as `sha-<short commit>` and, if the commit is still the branch head, `snapshot-<branch>` (`snapshot-develop`, `snapshot-main`). Images are published only by CI.
 - `make requirements`: regenerate `requirements.txt` from `pyproject.toml` with pip-compile (own `venv-tools/`, existing pins act as constraints).
 
 ## Layout
 
-- `vocabulary_srv/__init__.py`: `create_app`, error handling, CLI command `flask init-db`; imports the generated, gitignored `buildinfo.py`.
+- `vocabulary_srv/__init__.py`: `create_app`, error handling, CLI command `flask init-db`, `/info` (health check, returns `{}`).
 - `vocabulary_srv/routesforquiz.py`: quiz and word-list routes (blueprint).
 - `vocabulary_srv/user.py`: auth routes, guest tokens, trusted-issuer token check (guest and Cognito), `login_required`.
 - `vocabulary_srv/wordcollections.py`: shared word lists read from the metadata YAML and CSV files.

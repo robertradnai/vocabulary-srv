@@ -1,6 +1,5 @@
 import os
 from logging.config import dictConfig as loggingDictConfig
-import vocabulary_srv.buildinfo as buildinfo  # Without 'as buildinfo', flake8 says undefined name
 
 from flask import Flask, jsonify, g, request, Response, current_app
 from flask.cli import with_appcontext
@@ -84,10 +83,10 @@ def create_app(test_config=None):
     from . import user
     app.register_blueprint(user.bp)
 
-    # Version information for testing the deployment system
+    # Health check of the local stack; deliberately reports nothing (Q167).
     @app.route("/info")
     def hello():
-        return jsonify({"version": buildinfo.VERSION, 'build_date':buildinfo.BUILD_DATE})
+        return jsonify({})
 
     @app.errorhandler(Exception)
     def handle_exception(e: Exception):
