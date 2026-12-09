@@ -12,11 +12,11 @@ ARCHITECTURE_PATH = Path(__file__).resolve().parents[2] / "ARCHITECTURE.md"
 
 
 def test_srv_app_1(client):
-    """200, JSON with `version` and `build_date`"""
+    """200, JSON `{}`"""
     response = client.get("/info")
     assert response.status_code == 200
-    assert "version" in response.json
-    assert "build_date" in response.json
+    assert response.is_json
+    assert response.json == {}
 
 
 def test_srv_app_2(client):

@@ -47,8 +47,7 @@ anything not listed is forbidden; tests are not covered):
 | all components | — | Python standard library |
 
 The lib's legacy modules (`vocabulary.vocabulary`, `vocabulary.stateless`)
-are listed nowhere, so no component may use them. `buildinfo.py` (generated)
-belongs to app.
+are listed nowhere, so no component may use them.
 
 ## Interfaces to other repos
 
@@ -61,7 +60,7 @@ belongs to app.
 | POST | `/user-lists` | yes | JSON body `{"sharedListId": int}` (required) | 201: the new user list; 200: the user list the user already had for this shared list; 400; 401; 404 | create a user list from a shared list (clone); a second call for the same shared list creates nothing |
 | GET | `/user-lists/{id}/quiz` | yes | — | 200: quiz round; 401; 404 | next quiz round of user list `{id}` |
 | POST | `/user-lists/{id}/answers` | yes | JSON body `{"answers": {"<rowKey>": true/false}}` (required) | 200: answer result; 400; 401; 404 | record the answers of a round of user list `{id}` |
-| GET | `/info` | no | — | 200: `{"version": str, "build_date": str}` | version and build date |
+| GET | `/info` | no | — | 200: `{}` | shows that the server is running (health check of the local stack) |
 | GET | `/auth/profile` | yes | — | 200: `{"username": str}`; 401 | the user's name |
 | POST | `/auth/register-guest` | no | — | 200: `{"token": str}` | create a guest user; the token is valid for 3 hours |
 
@@ -154,7 +153,7 @@ and turn errors into HTTP responses.
 
 | ID | Given | When | Then |
 |---|---|---|---|
-| SRV-APP-1 | a running app | `GET /info` | 200, JSON with `version` and `build_date` |
+| SRV-APP-1 | a running app | `GET /info` | 200, JSON `{}` (Q167) |
 | SRV-APP-2 | a running app | `GET /does-not-exist` | 404 |
 | SRV-APP-3 | a running app | `DELETE /shared-lists` | 405 |
 | SRV-APP-4 | an app to which the test adds a route that raises an exception | that route is called | 500, empty body, the exception is logged (Q95) |
