@@ -38,13 +38,15 @@ anything not listed is forbidden; tests are not covered):
 
 | Component | Allowed internal | Allowed external |
 |---|---|---|
-| app | auth, api, persistence | Flask |
-| auth | — | Flask, Werkzeug, PyJWT (with `cryptography`) |
+| app | auth, api, persistence | FastAPI |
+| auth | — | FastAPI, PyJWT (with `cryptography`) |
 | catalog | dto | PyYAML |
-| api | auth, catalog, persistence (`dbrepository` only, not the tables in `dbmodels`), dto | Flask, vocabulary-lib `wordlistquiz` |
+| api | auth, catalog, persistence (`dbrepository` only, not the tables in `dbmodels`), dto | FastAPI, vocabulary-lib `wordlistquiz` |
 | dto | — | dataclasses-json, vocabulary-lib `WordList` |
 | persistence | dto | SQLAlchemy, vocabulary-lib `WordList`, `wordlistquiz`, `dataaccess` |
 | all components | — | Python standard library |
+
+"FastAPI" includes the Starlette and Pydantic packages it is built on (Q186).
 
 The lib's legacy modules (`vocabulary.vocabulary`, `vocabulary.stateless`)
 are listed nowhere, so no component may use them.
@@ -57,21 +59,24 @@ are listed nowhere, so no component may use them.
 |---|---|---|---|---|---|
 | GET | `/shared-lists` | no | — | 200: array of shared lists, in metadata-file order | all shared word lists |
 | GET | `/user-lists` | yes | — | 200: array of user lists (empty if none); 401 | the user's own word lists with progress |
-| POST | `/user-lists` | yes | JSON body `{"sharedListId": int}` (required) | 201: the new user list; 200: the user list the user already had for this shared list; 400; 401; 404 | create a user list from a shared list (clone); a second call for the same shared list creates nothing |
-| GET | `/user-lists/{id}/quiz` | yes | — | 200: quiz round; 401; 404 | next quiz round of user list `{id}` |
-| POST | `/user-lists/{id}/answers` | yes | JSON body `{"answers": {"<rowKey>": true/false}}` (required) | 200: answer result; 400; 401; 404 | record the answers of a round of user list `{id}` |
+| POST | `/user-lists` | yes | JSON body `{"sharedListId": int}` (required) | 201: the new user list; 200: the user list the user already had for this shared list; 401; 404; 422 | create a user list from a shared list (clone); a second call for the same shared list creates nothing |
+| GET | `/user-lists/{id}/quiz` | yes | — | 200: quiz round; 401; 404; 422 | next quiz round of user list `{id}` |
+| POST | `/user-lists/{id}/answers` | yes | JSON body `{"answers": {"<rowKey>": true/false}}` (required) | 200: answer result; 401; 404; 422 | record the answers of a round of user list `{id}` |
 | GET | `/info` | no | — | 200: `{}` | shows that the server is running (health check of the local stack) |
 | GET | `/auth/profile` | yes | — | 200: `{"username": str}`; 401 | the user's name |
 | POST | `/auth/register-guest` | no | — | 200: `{"token": str}` | create a guest user; the token is valid for 3 hours |
 
-`{id}` is a user list's `userWordListId`. 400 = missing or invalid parameter
-or body (for `POST /user-lists`: no body, a body that isn't JSON or isn't
-sent as `application/json`, no `sharedListId`, or a `sharedListId` that
-isn't a JSON integer: `"1"`, `1.0` and `true` included);
-401 = no identified user; 404 = unknown shared list, unknown user list, one
-that belongs to another user, or a non-numeric `{id}`; 503 = the Cognito
+`{id}` is a user list's `userWordListId`. 422 = the request's form is
+invalid: a non-numeric `{id}` (both `/user-lists/{id}/…` endpoints); for
+both POST endpoints: no body, a body that isn't JSON or isn't sent as
+`application/json`, or a missing or wrongly typed field (`sharedListId`
+must be a JSON integer: `"1"`, `1.0` and `true` give 422); for answers
+also a row key the list doesn't have (Q187, Q199, Q200);
+401 = no identified user; 404 = unknown shared list, unknown user list, or
+one that belongs to another user; 503 = the Cognito
 keys can't be loaded (only requests carrying a Cognito token, on endpoints
-marked "auth"). Errors carry no body.
+marked "auth"). Error bodies are FastAPI's defaults (such as
+`{"detail": …}`) and aren't part of the contract (Q201, Q204).
 
 **JSON shapes** (camelCase):
 - Shared list: `availableWordListId` (int), `wordListDisplayName` (string),
@@ -86,7 +91,7 @@ marked "auth"). Errors carry no body.
   0–1>}`; quiz entries are the lib's quiz-entry JSON, unchanged (exactly one
   of `question` and `flashcard` is non-null).
 - Answer result: `{"learningProgress": <number 0–1>}`.
-- Errors: status code only, no body.
+- Errors: FastAPI's default bodies; not part of the contract (Q201).
 
 **Identifying the user** (auth):
 - `Authorization: Bearer <JWT>` header: the server checks the token itself
@@ -114,7 +119,9 @@ marked "auth"). Errors carry no body.
   production). A guest is a user like any other, with their own word lists;
   guest data is never cleaned up and creating guests isn't rate-limited
   (technical debt, Q50, Q51).
-- No header: anonymous. An anonymous request to an "auth" endpoint gets 401.
+- No header: anonymous. An anonymous request to an "auth" endpoint gets 401;
+  a request whose form is invalid (e.g. a body that isn't JSON) may get
+  422 first, in FastAPI's order (Q204).
 
 **Configuration keys** (`config.py`): `SQLALCHEMY_DATABASE_URI` (required),
 `SECRET_KEY` (signs guest tokens; required unless `TESTING` or `DEBUG`, in
@@ -159,12 +166,12 @@ and turn errors into HTTP responses.
 | SRV-APP-1 | a running app | `GET /info` | 200, JSON `{}` (Q167) |
 | SRV-APP-2 | a running app | `GET /does-not-exist` | 404 |
 | SRV-APP-3 | a running app | `DELETE /shared-lists` | 405 |
-| SRV-APP-4 | an app to which the test adds a route that raises an exception | that route is called | 500, empty body, the exception is logged (Q95) |
+| SRV-APP-4 | an app to which the test adds a route that raises an exception | that route is called | 500, the exception is logged (Q95) |
 | SRV-APP-5 | a configuration without `SQLALCHEMY_DATABASE_URI` | the app is created | `ValueError` |
 | SRV-APP-6 | a configuration without `SECRET_KEY`, `TESTING` and `DEBUG` false | the app is created | `ValueError` |
 | SRV-APP-7 | a configuration whose metadata file doesn't exist | the app is created | `FileNotFoundError` |
 | SRV-APP-8 | a database without tables | the app is created with it | all tables exist and are empty (Q189) |
-| SRV-APP-9 | the app | its routes and methods are compared with the endpoint table | every route (except Flask's built-in `/static/…`) is a row with its method, and every row's method and path exists in the app |
+| SRV-APP-9 | the app | its routes and methods are compared with the endpoint table | every route (except FastAPI's documentation pages `/docs`, `/docs/oauth2-redirect`, `/redoc` and `/openapi.json`, which are not checked, Q188) is a row with its method, and every row's method and path exists in the app |
 | SRV-APP-10 | a configuration without `SECRET_KEY`, `DEBUG` true | the app is created and `POST /auth/register-guest` is called | the app starts; 200 with a token |
 | SRV-APP-11 | a database in which alice has cloned list 1 and answered once | the app is created again with it | alice's user list and its progress are unchanged (Q189) |
 
@@ -216,7 +223,7 @@ same list.
 | SRV-API-4 | alice has cloned lists 1 and 2 | `GET /user-lists` | 200, 2 entries |
 | SRV-API-5 | alice has cloned list 1 | bob calls `GET /user-lists`, then `POST /user-lists` with `{"sharedListId": 1}` | bob's lists are `[]`; his clone gets 201 and a different `userWordListId` |
 | SRV-API-6 | alice | `POST /user-lists` with `{"sharedListId": 99}` (no such list) | 404 (Q39) |
-| SRV-API-7 | alice | `POST /user-lists` with no body; with `{}`; with `{"sharedListId": "1"}`; with `{"sharedListId": true}`; with `{"sharedListId": 1.0}`; with `{"sharedListId": 1}` sent as `text/plain` | 400 each, and no user list is created (Q39, Q99, Q102, Q103) |
+| SRV-API-7 | alice | `POST /user-lists` with no body; with `{}`; with `{"sharedListId": "1"}`; with `{"sharedListId": true}`; with `{"sharedListId": 1.0}`; with `{"sharedListId": 1}` sent as `text/plain` | 422 each, and no user list is created (Q39, Q99, Q102, Q103, Q187, Q199) |
 | SRV-API-11 | a running app and a logged-in user | `POST /clone-word-list?availableWordListId=1`, `GET /pick-question?userWordListId=1`, `POST /pick-question?userWordListId=1`, `POST /answer-question?userWordListId=1`, `POST /feedback-or-subscribe`, `GET /test/raise` | 404 each |
 
 ## api: quiz
@@ -227,8 +234,8 @@ same list.
 | SRV-QUIZ-3 | as SRV-QUIZ-1 | the questions' options are inspected | every option is a `lang1` expression of list 1 |
 | SRV-QUIZ-4 | as SRV-QUIZ-1 | `POST /user-lists/<id>/answers` with `{"answers": {"0": true, "1": true}}` | 200, `learningProgress` = 2 × 0.5 / 15 ≈ 0.0667; `GET /user-lists` shows the same `progress`; the next `GET /user-lists/<id>/quiz` reports the same `learningProgress` |
 | SRV-QUIZ-5 | alice's list id | bob calls `GET /user-lists/<id>/quiz` or `POST /user-lists/<id>/answers` with `{"answers": {"0": true}}` for it | 404 each; alice's progress unchanged (Q39) |
-| SRV-QUIZ-7 | alice's list of 15 words | `POST /user-lists/<id>/answers` with answers for row key 999 | 400; progress unchanged (Q39) |
-| SRV-QUIZ-8 | alice | `GET /user-lists/abc/quiz`, and `GET /user-lists/99999/quiz` (no such list) | 404 each (Q98) |
+| SRV-QUIZ-7 | alice's list of 15 words | `POST /user-lists/<id>/answers` with answers for row key 999 | 422; progress unchanged (Q39, Q200) |
+| SRV-QUIZ-8 | alice | `GET /user-lists/abc/quiz`; `GET /user-lists/99999/quiz` (no such list) | 422; 404 (Q98, Q187) |
 
 ## dto and persistence
 
@@ -245,9 +252,10 @@ contract change (and needs a migration of existing data).
 
 - The server contains a copy of the lib (Q11); this contract covers the
   server with the lib version in `../vocabulary-lib` on `feature/restructuring`.
-- Errors carry no body; the front end reacts to the status code only.
-- Client errors (Q39): 404 for unknown or foreign list ids, 400 for missing
-  or invalid parameters and answer keys.
+- Error bodies are FastAPI's defaults and not part of the contract; the
+  front end reacts to the status code only (Q187, Q201).
+- Client errors (Q39, Q187): 404 for unknown or foreign list ids, 422 for
+  missing or invalid bodies, answer keys and path parameters.
 - The endpoint table in this document is the only HTTP contract;
   `openapi.yaml` was removed (Q16 revised, 2026-11-30). SRV-APP-9 checks
   the table against the app's routes (Q57).
@@ -271,3 +279,15 @@ contract change (and needs a migration of existing data).
   created, 200 when the user already had it). JSON field names are
   unchanged (Q92). The old paths were removed in Step 16, together with
   the legacy feedback endpoint, its table and `/test/raise` (Q91, Q94).
+- FastAPI instead of Flask (Q186, Steps 27–28). The API follows FastAPI's
+  conventions (Q187): 422 instead of 400 (also for unknown answer row
+  keys, Q200), FastAPI's error bodies and handling of trailing slashes;
+  `sharedListId` stays a strict JSON integer (Q199). Where a detail
+  doesn't change what the app does, FastAPI's default is used and the
+  contract doesn't fix it (Q204). The front end reads only status codes and 401
+  didn't change, so it is unchanged. FastAPI's documentation pages are
+  turned off but not checked (Q188). The server creates missing tables
+  at start instead of `flask init-db` (Q189) and runs with uvicorn
+  (Q190). `config.py` and its keys are unchanged; `DEBUG` never turns on
+  the framework's debug mode (Q191). Each request has its own database
+  session (Q195).

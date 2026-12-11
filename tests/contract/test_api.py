@@ -63,8 +63,10 @@ def test_srv_api_6(client, auth):
 
 
 def test_srv_api_7(client, auth):
-    """400 each, and no user list is created"""
+    """422 each, and no user list is created"""
     headers = auth("alice")
+    json_headers = {**headers, "Content-Type": "application/json"}
+    text_headers = {**headers, "Content-Type": "text/plain"}
     statuses = {
         "no body": client.post("/user-lists", headers=headers).status_code,
         "{}": client.post("/user-lists", headers=headers, json={}).status_code,
@@ -72,17 +74,16 @@ def test_srv_api_7(client, auth):
                            json={"sharedListId": "1"}).status_code,
         "true": client.post("/user-lists", headers=headers,
                             json={"sharedListId": True}).status_code,
-        "1.0": client.post("/user-lists", headers=headers,
-                           data='{"sharedListId": 1.0}',
-                           content_type="application/json").status_code,
-        "text/plain": client.post("/user-lists", headers=headers,
-                                  data='{"sharedListId": 1}',
-                                  content_type="text/plain").status_code,
+        # Written by hand: a serializer could turn 1.0 into 1.
+        "1.0": client.post("/user-lists", headers=json_headers,
+                           content='{"sharedListId": 1.0}').status_code,
+        "text/plain": client.post("/user-lists", headers=text_headers,
+                                  content='{"sharedListId": 1}').status_code,
     }
-    assert statuses == {case: 400 for case in statuses}
+    assert statuses == {case: 422 for case in statuses}
     lists = client.get("/user-lists", headers=headers)
     assert lists.status_code == 200
-    assert lists.json == []
+    assert lists.json() == []
 
 
 def test_srv_api_11(client, auth):

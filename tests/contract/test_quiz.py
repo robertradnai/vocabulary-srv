@@ -93,15 +93,15 @@ def test_srv_quiz_5(client, auth, alice_user_list):
 
 
 def test_srv_quiz_7(client, auth, alice_user_list):
-    """400; progress unchanged"""
+    """422; progress unchanged"""
     before = _progress(client, auth, alice_user_list)
     response = client.post(f"/user-lists/{alice_user_list}/answers",
                            headers=auth("alice"), json={"answers": {"999": True}})
-    assert response.status_code == 400
+    assert response.status_code == 422
     assert _progress(client, auth, alice_user_list) == before
 
 
 def test_srv_quiz_8(client, auth):
-    """404 each"""
-    assert client.get("/user-lists/abc/quiz", headers=auth("alice")).status_code == 404
+    """422; 404"""
+    assert client.get("/user-lists/abc/quiz", headers=auth("alice")).status_code == 422
     assert client.get("/user-lists/99999/quiz", headers=auth("alice")).status_code == 404
