@@ -1,6 +1,5 @@
 import logging
 import os
-import re
 from logging.config import dictConfig as loggingDictConfig
 
 from fastapi import FastAPI, Request
@@ -34,24 +33,6 @@ DEFAULT_CONFIG = {
     "TESTING": False,
     "DEBUG": False,
 }
-
-
-class MergeSlashes:
-    """ASGI middleware: a path with repeated slashes is routed as if it had
-    single ones. The front end's nginx sends `/api/vocabulary/auth/x` as
-    `//auth/x` (it strips `/api/vocabulary` but keeps the slash after it);
-    the server before Step 28 merged the slashes, Starlette doesn't."""
-
-    def __init__(self, app):
-        self.app = app
-
-    async def __call__(self, scope, receive, send):
-        if scope["type"] == "http" and "//" in scope["path"]:
-            scope = dict(scope)
-            scope["path"] = re.sub(r"/{2,}", "/", scope["path"])
-            if "raw_path" in scope:
-                scope["raw_path"] = re.sub(rb"/{2,}", b"/", scope["raw_path"])
-        await self.app(scope, receive, send)
 
 
 def load_config_file(path: str) -> dict:
@@ -106,7 +87,6 @@ def create_app(test_config=None) -> FastAPI:
 
     # Documentation pages off (Q188); never debug=True, also not with DEBUG (Q191).
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
-    app.add_middleware(MergeSlashes)
     app.state.config = config
     app.state.list_metadata_path = list_metadata_path
     app.state.list_folder_path = list_folder_path

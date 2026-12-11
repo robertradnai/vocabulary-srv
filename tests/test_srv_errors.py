@@ -87,12 +87,3 @@ def test_debug_doesnt_turn_on_framework_debug_mode(app_config, caplog):
 def test_documentation_pages_are_off(client):
     for path in ("/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"):
         assert client.get(path).status_code == 404, path
-
-
-def test_repeated_slashes_are_merged(client):
-    """The front end's nginx forwards `/api/vocabulary/auth/x` as `//auth/x`."""
-    # A full URL: httpx would read "//auth/..." as host "auth".
-    base = "http://testserver/"
-    assert client.post(base + "/auth/register-guest").status_code == 200
-    assert client.get(base + "/shared-lists").status_code == 200
-    assert client.get(base + "/user-lists").status_code == 401
