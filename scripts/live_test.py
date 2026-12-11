@@ -13,14 +13,6 @@ shutil.copy(os.path.join(scripts_dir, "testconfig.py"),
 os.chdir(os.path.join(scripts_dir, "..", "instance"))
 os.environ["FLASK_DEBUG"] = "1"  # Flask 2.3+ ignores FLASK_ENV
 app = create_app()
-runner = app.test_cli_runner()
-result = runner.invoke(app.cli.get_command(cmd_name="init-db", ctx=app))
-print(f"Result of init-db: {result}")
-print(result.stdout)
-
-if result.exit_code != 0:
-    print("init-db had non-zero return status, terminating...")
-    import sys; sys.exit()
 
 # Running the app
 app.run(use_reloader=False) 

@@ -19,7 +19,6 @@ dependencies = [
     "MarkupSafe==3.0.4",
     "itsdangerous==2.2.0",
     "Werkzeug==3.1.9",
-    "click==8.5.1",
     "SQLAlchemy==2.0.58",  # 2.1 defaults postgresql:// to psycopg (v3), not psycopg2
     "psycopg2-binary==2.9.13",
     "gunicorn==27.0.1",

@@ -15,7 +15,7 @@ Flask REST API of the vocabulary app: shared and user word lists, quizzes, auth,
 
 ## Layout
 
-- `vocabulary_srv/__init__.py`: `create_app`, error handling, CLI command `flask init-db`, `/info` (health check, returns `{}`).
+- `vocabulary_srv/__init__.py`: `create_app` (also creates the database tables that don't exist yet), error handling, `/info` (health check, returns `{}`).
 - `vocabulary_srv/routesforquiz.py`: quiz and word-list routes (blueprint).
 - `vocabulary_srv/user.py`: auth routes, guest tokens, trusted-issuer token check (guest and Cognito), `login_required`.
 - `vocabulary_srv/wordcollections.py`: shared word lists read from the metadata YAML and CSV files.

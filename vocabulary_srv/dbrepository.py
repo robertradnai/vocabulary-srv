@@ -1,7 +1,7 @@
 from typing import Optional, List
 
 from sqlalchemy.orm import sessionmaker, scoped_session
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 
 from vocabulary import WordList, wordlistquiz
 from vocabulary.dataaccess import build_word_list_csv, save_word_list_learning_progress_json
@@ -28,8 +28,27 @@ def close_session(e=None):
     Session.remove() 
 
 
+# Any fixed number; it only has to be the same in every worker.
+_CREATE_TABLES_LOCK_ID = 727274
+
+
+def create_missing_tables():
+    """Create the tables that don't exist yet; existing tables and rows stay as they are (Q189).
+
+    create_all checks before it creates but isn't atomic, so gunicorn workers starting
+    at once on an empty Postgres could both try to create a table (Q203). A transaction
+    level advisory lock lets them run one after the other; SQLite has no such lock and
+    isn't used with several processes.
+    """
+    with engine.begin() as connection:
+        if connection.dialect.name == "postgresql":
+            connection.execute(text("SELECT pg_advisory_xact_lock(:lock_id)"),
+                               {"lock_id": _CREATE_TABLES_LOCK_ID})
+        Base.metadata.create_all(connection)
+
+
 def init_db():
-    """Clear existing data and create new tables."""
+    """Clear existing data and create new tables. Only for tests."""
     Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)
 
