@@ -1,16 +1,15 @@
 import os
 from typing import List
 
-from flask import Blueprint, jsonify, request, current_app, Response
+from flask import Blueprint, jsonify, request, current_app, abort
 from vocabulary import wordlistquiz
 from vocabulary.wordlistquiz import create_quiz_round, submit_answers
-from wtforms import Form, StringField, BooleanField, validators
 
-from vocabulary_srv.models import WordListMeta, PickQuestionsResponse, WordListEntry
-from vocabulary_srv.wordcollections import show_shared_collections
-from vocabulary_srv import get_word_lists_dao
-from vocabulary_srv.user import login_required, load_user, get_user
-from vocabulary_srv.database import FeedbackStorage
+from .models import WordListMeta, PickQuestionsResponse, WordListEntry
+from .wordcollections import show_shared_collections
+
+from .user import login_required, load_user, get_user
+from .dbrepository import WLRepository
 
 bp = Blueprint('vocabulary', __name__, url_prefix='/')
 bp.before_app_request(load_user)
@@ -29,7 +28,7 @@ def get_shared_lists():
 @bp.route('/user-lists', methods=('GET',))
 @login_required
 def get_user_lists():
-    word_list_entries = get_word_lists_dao().get_word_list_entries(user_id=get_user().id)
+    word_list_entries = WLRepository.get_word_list_entries(user_id=get_user().id)
     return jsonify([entry.meta.to_dict() for entry in word_list_entries])
     # TODO the output is not properly tested!
 
@@ -37,61 +36,75 @@ def get_user_lists():
 def get_available_list_meta_from_id(word_list_id: int) -> WordListMeta:
     word_list_elements = show_shared_collections(os.path.join(current_app.instance_path,
                                                               current_app.config["SHARED_WORKBOOKS_METADATA"]))
-    word_collection_index = [i for i, v in enumerate(word_list_elements)
-                             if v.available_word_list_id == word_list_id][0]
-    return word_list_elements[word_collection_index]
+    for meta in word_list_elements:
+        if meta.available_word_list_id == word_list_id:
+            return meta
+    abort(404)
 
 
-@bp.route("/clone-word-list", methods=('POST',))
+def get_own_word_list(user_word_list_id: int):
+    """The user's word list; 404 if it doesn't exist or belongs to another user."""
+    entries = WLRepository.get_word_list_entries(
+        user_word_list_id=user_word_list_id, user_id=get_user().id)
+    if not entries:
+        abort(404)
+    return entries[0].word_list
+
+
+def get_shared_list_id_from_body() -> int:
+    """`sharedListId` of a JSON body sent as `application/json`; 400 otherwise.
+
+    Only a JSON integer counts: `"1"`, `1.0` and `true` don't (bool is an int
+    in Python, hence the exact type check)."""
+    if request.mimetype != 'application/json':
+        abort(400)
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict) or type(body.get('sharedListId')) is not int:
+        abort(400)
+    return body['sharedListId']
+
+
+def clone_shared_list(av_wl_id: int):
+    """The user's list of the shared list `av_wl_id` and whether it was created
+    now; an existing one is returned without creating another. 404 if the
+    shared list doesn't exist."""
+    user_id = get_user().id
+
+    existing_wls: List[WordListEntry] = WLRepository \
+        .get_word_list_entries(user_id=user_id,
+                               available_word_list_id=av_wl_id)
+
+    if len(existing_wls) > 1:
+        raise ValueError(f'Illegal state: av. word list {av_wl_id} has been'
+                         f'added to user ID {user_id} more than once!')
+
+    if existing_wls:
+        return existing_wls[0].meta, False
+
+    av_list_meta = get_available_list_meta_from_id(av_wl_id)
+    wl_csv_path = os.path.join(current_app.instance_path,
+                               current_app.config["SHARED_WORKBOOKS_PATH"],
+                               av_list_meta.csv_filename)
+    if not os.path.exists(wl_csv_path):
+        abort(404)
+
+    with open(wl_csv_path) as f:
+        flashcards_csv_str = f.read()
+
+    return WLRepository.create_item(av_list_meta, flashcards_csv_str, user_id, False), True
+
+
+@bp.route('/user-lists', methods=('POST',))
 @login_required
-def clone_shared():
-
-    """
-        This endpoint takes the chosen available word list ID. If the chosen list hasn't been
-        added to the user's own word list, this will be performed and some basic
-        reference and information about it will be returned to the client. If the chosen list has
-        been added earlier, then the information of this list will be returned,
-        without adding the list to the user's word lists again.
-    """
-
-    available_word_list_id = int(request.args['availableWordListId'])
-
-    user_lists_query: List[WordListEntry] = get_word_lists_dao() \
-        .get_word_list_entries(user_id=get_user().id,
-                               available_word_list_id=available_word_list_id)
-    word_list_already_added = bool(len(user_lists_query))
-
-    if not word_list_already_added:
-        available_list_meta = get_available_list_meta_from_id(available_word_list_id)
-        word_list_csv_path = os.path.join(current_app.instance_path,
-                                          current_app.config["SHARED_WORKBOOKS_PATH"],
-                                          available_list_meta.csv_filename)
-        if not os.path.exists(word_list_csv_path):
-            return Response(status=400)
-
-        with open(word_list_csv_path) as f:
-            flashcards_csv_str = f.read()
-
-        user_list_meta = get_word_lists_dao() \
-            .create_item(available_list_meta, flashcards_csv_str, get_user().id, False)
-    else:
-        user_list_meta = user_lists_query[0].meta
-
-    return jsonify(user_list_meta.to_dict())
+def create_user_list():
+    user_list_meta, created = clone_shared_list(get_shared_list_id_from_body())
+    return jsonify(user_list_meta.to_dict()), 201 if created else 200
 
 
-@bp.route('/pick-question', methods=('POST', 'GET'))
-@login_required
-def pick_question():
-
-    user_word_list_id = int(request.args["userWordListId"])
-    pick_strategy = request.args["wordPickStrategy"]
-
-    word_list = get_word_lists_dao().get_word_list_entries(
-        user_word_list_id=user_word_list_id, user_id=get_user().id)[0].word_list
-
-    if word_list is None:
-        raise LookupError("Word list doesn't exist with the given user id and word list id")
+def quiz_round(user_word_list_id: int):
+    """Next quiz round of the user's list as a response; 404 for an unknown
+    or foreign list."""
+    word_list = get_own_word_list(user_word_list_id)
 
     def generate_alternatives(word_list):
         alternatives = []
@@ -99,56 +112,44 @@ def pick_question():
             alternatives.append(flashcard.lang1)
         return alternatives
 
-    quiz_entries = create_quiz_round(word_list, pick_strategy, generate_alternatives(word_list))
+    quiz_entries = create_quiz_round(word_list, "", generate_alternatives(word_list))
     learning_progress = wordlistquiz.get_learning_progress(word_list)
 
     return jsonify(PickQuestionsResponse(quiz_list=quiz_entries,
                                          learning_progress=learning_progress).to_dict())
 
 
-@bp.route('/answer-question', methods=('POST',))
+@bp.route('/user-lists/<int:id>/quiz', methods=('GET',))
 @login_required
-def answer_question():
+def get_quiz_round(id: int):
+    return quiz_round(id)
 
-    user_word_list_id = int(request.args["userWordListId"])
-    answers = {int(k): v for k, v in request.json["answers"].items()}
 
-    word_list = get_word_lists_dao().get_word_list_entries(
-        user_word_list_id=user_word_list_id, user_id=get_user().id)[0].word_list
+def record_answers(user_word_list_id: int):
+    """Record the answers of the JSON body for the user's list; 400 for a
+    missing or invalid body or an unknown row key, 404 for an unknown or
+    foreign list. Nothing is recorded unless all answers are valid."""
+    try:
+        answers = {int(k): v for k, v in request.get_json(silent=True)["answers"].items()}
+    except (KeyError, TypeError, ValueError, AttributeError):
+        abort(400)
+
+    word_list = get_own_word_list(user_word_list_id)
+
+    # Reject the whole request before anything is recorded.
+    if not all(row_key in word_list.flashcards for row_key in answers):
+        abort(400)
 
     word_list_updated = submit_answers(word_list, answers)
     learning_progress = wordlistquiz.get_learning_progress(word_list_updated)
 
-    get_word_lists_dao().update_learning_progress(
+    WLRepository.update_learning_progress(
         user_word_list_id, get_user().id, word_list_updated)
 
-    res = {"learningProgress": learning_progress}
-
-    return jsonify(res)
+    return jsonify({"learningProgress": learning_progress})
 
 
-@bp.route("/feedback-or-subscribe", methods=('POST',))
-def feedback_subscribe():
-    form = FeedbackForm(request.form)
-    if not form.validate():
-        return Response(status=400)
-    else:
-        FeedbackStorage.insert(name=form.name.data,
-                               email=form.email.data,
-                               is_subscribe=form.is_subscribe.data,
-                               subject=form.subject.data,
-                               message=form.message.data)
-        return Response(status=200)
-
-
-class FeedbackForm(Form):
-    name = StringField('name', [validators.Length(min=1, max=120)])
-    email = StringField('email', [validators.email()])
-    is_subscribe = BooleanField('is_subscribe')
-    subject = StringField('subject', [validators.Length(min=0, max=1200)])
-    message = StringField('message', [validators.Length(min=0, max=1200)])
-
-
-@bp.route('/test/raise', methods=('GET',))
-def throw_error():
-    raise RuntimeError("This is an intentionally raised test exception.")
+@bp.route('/user-lists/<int:id>/answers', methods=('POST',))
+@login_required
+def post_answers(id: int):
+    return record_answers(id)

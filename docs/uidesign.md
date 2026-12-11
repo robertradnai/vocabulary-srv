@@ -6,7 +6,6 @@ Forms, sites and components:
 * Welcome site for users that are logged in (--> own word lists)
 * My word lists
 * Available word lists
-* Send feedback
 
 Quiz:  
 * Quiz starter site before first quiz round

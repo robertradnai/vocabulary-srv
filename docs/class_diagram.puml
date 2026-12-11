@@ -37,24 +37,23 @@ class UserListsResponse {
     last_opened_at: Datetime
 }
 
-"POST /clone-word-list" --> SubmissionResponse
-class "POST /clone-word-list" {
+"POST /user-lists" --> SubmissionResponse
+class "POST /user-lists" {
    .. body ..
-   word_list_id: int
+   sharedListId: int
    .. response ..
    200: SubmissionResponse
 }
 
 ' *****
 
-"GET /pick-questions" --> PickQuestionsResponse
+"GET /user-lists/{id}/quiz" --> PickQuestionsResponse
 PickQuestionsResponse --> QuizEntry
 wordlistquiz --> QuizEntry
 
-class "GET /pick-questions" {
-   .. query string ..
-   wordlistid: int
-   quiztype: str
+class "GET /user-lists/{id}/quiz" {
+   .. path ..
+   id: int
    .. response ..
    200: PickQuestionsResponse
 }
@@ -120,9 +119,9 @@ class "POST /login" {
 ' *****
 ' *****
 
-"GET /pick-questions" --> wordlistquiz
-"GET /pick-questions" --> WordList
-"GET /pick-questions" --> AlternativeAnswersRepository
+"GET /user-lists/{id}/quiz" --> wordlistquiz
+"GET /user-lists/{id}/quiz" --> WordList
+"GET /user-lists/{id}/quiz" --> AlternativeAnswersRepository
 
 WordListDaoDb --> WordListLearningProgress
 WordListLearningProgress --> QuizBuilderInstructions
