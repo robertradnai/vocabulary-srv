@@ -6,7 +6,9 @@ from pathlib import Path
 
 import pytest
 
+from conftest import cognito_config
 from vocabulary_srv import create_app
+from vocabulary_srv.dbmodels import Base
 
 ARCHITECTURE_PATH = Path(__file__).resolve().parents[2] / "ARCHITECTURE.md"
 
@@ -71,24 +73,50 @@ def test_srv_app_7(config):
         create_app(cfg)
 
 
-def test_srv_app_8(make_app, auth, tmp_path):
-    """all tables exist and are empty (existing data is deleted)"""
+def _table_names(db_file):
+    with sqlite3.connect(db_file) as conn:
+        return {row[0] for row in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'")}
+
+
+def test_srv_app_8(config, tmp_path):
+    """all tables exist and are empty (Q189)"""
     db_file = tmp_path / "contract.db"
-    app = make_app(SQLALCHEMY_DATABASE_URI=f"sqlite:///{db_file}")
-    client = app.test_client()
-    assert client.post("/user-lists", headers=auth("alice"),
-                       json={"sharedListId": 1}).status_code == 201
+    sqlite3.connect(db_file).close()
+    assert _table_names(db_file) == set()
 
-    def count(table):
-        with sqlite3.connect(db_file) as conn:
-            return conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+    create_app(config(SQLALCHEMY_DATABASE_URI=f"sqlite:///{db_file}"))
 
-    assert count("word_lists_table") == 1
+    schema_tables = set(Base.metadata.tables)
+    assert schema_tables, "the schema defines no tables"
+    assert schema_tables <= _table_names(db_file)
+    with sqlite3.connect(db_file) as conn:
+        for table in schema_tables:
+            assert conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0, table
 
-    result = app.test_cli_runner().invoke(args=["init-db"])
-    assert result.exit_code == 0, result.output
 
-    assert count("word_lists_table") == 0
+def test_srv_app_11(make_app, cognito, auth, tmp_path):
+    """alice's user list and its progress are unchanged (Q189)"""
+    db_uri = f"sqlite:///{tmp_path / 'contract.db'}"
+    # Setup: the first app, with tables, in which alice clones list 1 and answers once.
+    client = make_app(SQLALCHEMY_DATABASE_URI=db_uri).test_client()
+    cloned = client.post("/user-lists", headers=auth("alice"), json={"sharedListId": 1})
+    assert cloned.status_code == 201
+    list_id = cloned.json["userWordListId"]
+    assert client.post(f"/user-lists/{list_id}/answers", headers=auth("alice"),
+                       json={"answers": {"0": True}}).status_code == 200
+    before = client.get("/user-lists", headers=auth("alice"))
+    assert before.status_code == 200
+    assert [entry["userWordListId"] for entry in before.json] == [list_id]
+    # The answer must be visible, so that losing it would be caught.
+    assert before.json[0]["progress"] > 0
+
+    # The app is created again with the same database.
+    again = create_app(cognito_config(cognito, SQLALCHEMY_DATABASE_URI=db_uri))
+
+    after = again.test_client().get("/user-lists", headers=auth("alice"))
+    assert after.status_code == 200
+    assert after.json == before.json
 
 
 def _flask_routes(app):

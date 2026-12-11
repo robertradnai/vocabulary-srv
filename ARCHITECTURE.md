@@ -26,7 +26,7 @@ and serves quiz rounds and records answers.
 
 | Component | Module(s) | Responsibility |
 |---|---|---|
-| app | `vocabulary_srv/__init__.py` | Create the app from configuration, check it, register the other components, turn errors into HTTP responses, `/info`, `flask init-db` |
+| app | `vocabulary_srv/__init__.py` | Create the app from configuration, check it, create the database tables that don't exist yet, register the other components, turn errors into HTTP responses, `/info` |
 | auth | `vocabulary_srv/user.py` | Identify the user of a request; protect endpoints; `/auth/*` endpoints |
 | catalog | `vocabulary_srv/wordcollections.py` | Read the shared word lists from the metadata YAML |
 | api | `vocabulary_srv/routesforquiz.py` | Word-list and quiz endpoints |
@@ -38,7 +38,7 @@ anything not listed is forbidden; tests are not covered):
 
 | Component | Allowed internal | Allowed external |
 |---|---|---|
-| app | auth, api, persistence | Flask, click |
+| app | auth, api, persistence | Flask |
 | auth | — | Flask, Werkzeug, PyJWT (with `cryptography`) |
 | catalog | dto | PyYAML |
 | api | auth, catalog, persistence (`dbrepository` only, not the tables in `dbmodels`), dto | Flask, vocabulary-lib `wordlistquiz` |
@@ -142,6 +142,9 @@ format, in `SHARED_WORKBOOKS_PATH`).
   `lang1`, `lang2`, `flashcards_csv` (the CSV text, copied at clone time),
   `learning_progress_json` (the lib's progress JSON, `null` until the first
   answer).
+- The server creates the tables that don't exist yet when it starts;
+  existing tables and their data are never changed by that (Q189). There
+  is no command that empties the database.
 - The `feedback` table was removed (Q94). An existing database drops it by
   hand once: `DROP TABLE feedback;` (the user, when deploying Step 16,
   Q101).
@@ -160,9 +163,10 @@ and turn errors into HTTP responses.
 | SRV-APP-5 | a configuration without `SQLALCHEMY_DATABASE_URI` | the app is created | `ValueError` |
 | SRV-APP-6 | a configuration without `SECRET_KEY`, `TESTING` and `DEBUG` false | the app is created | `ValueError` |
 | SRV-APP-7 | a configuration whose metadata file doesn't exist | the app is created | `FileNotFoundError` |
-| SRV-APP-8 | a database with data | `flask init-db` | all tables exist and are empty (existing data is deleted) |
+| SRV-APP-8 | a database without tables | the app is created with it | all tables exist and are empty (Q189) |
 | SRV-APP-9 | the app | its routes and methods are compared with the endpoint table | every route (except Flask's built-in `/static/…`) is a row with its method, and every row's method and path exists in the app |
 | SRV-APP-10 | a configuration without `SECRET_KEY`, `DEBUG` true | the app is created and `POST /auth/register-guest` is called | the app starts; 200 with a token |
+| SRV-APP-11 | a database in which alice has cloned list 1 and answered once | the app is created again with it | alice's user list and its progress are unchanged (Q189) |
 
 ## auth
 
