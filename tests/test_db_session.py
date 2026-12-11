@@ -17,6 +17,8 @@ from sqlalchemy import event
 
 from vocabulary_srv import create_app
 
+from testdb import new_test_db_uri
+
 
 def _transactional_sqlite(engine):
     @event.listens_for(engine, "connect")
@@ -31,8 +33,8 @@ def _transactional_sqlite(engine):
     engine.dispose()  # connections made before the listeners existed
 
 
-def test_request_on_another_thread_sees_committed_progress(app_config, tmp_path):
-    app = create_app({**app_config, "SQLALCHEMY_DATABASE_URI": f"sqlite:///{tmp_path / 'db.sqlite'}"})
+def test_request_on_another_thread_sees_committed_progress(app_config):
+    app = create_app(app_config)
     _transactional_sqlite(app.state.engine)
     held = threading.Event()
     release = threading.Event()

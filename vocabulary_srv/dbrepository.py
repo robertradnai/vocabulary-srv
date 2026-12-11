@@ -2,9 +2,8 @@ from contextlib import contextmanager
 from typing import Iterator, List
 
 from sqlalchemy import create_engine, text
-from sqlalchemy.engine import Engine, make_url
+from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
-from sqlalchemy.pool import StaticPool
 
 from vocabulary import WordList, wordlistquiz
 from vocabulary.dataaccess import build_word_list_csv, save_word_list_learning_progress_json
@@ -14,13 +13,7 @@ from .dbmodels import Base, WordListsTable
 
 
 def create_db_engine(conn_str: str) -> Engine:
-    url = make_url(conn_str)
-    if url.get_backend_name() == "sqlite" and url.database in (None, "", ":memory:"):
-        # An in-memory SQLite database exists per connection; requests run on
-        # several threads, so they all share one connection (tests only).
-        return create_engine(url, poolclass=StaticPool,
-                             connect_args={"check_same_thread": False})
-    return create_engine(url)
+    return create_engine(conn_str)
 
 
 @contextmanager

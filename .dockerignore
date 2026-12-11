@@ -2,6 +2,7 @@
 .github
 .pytest_cache
 instance
+tmp/test-db
 
 # Git
 .git

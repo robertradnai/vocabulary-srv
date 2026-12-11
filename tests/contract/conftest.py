@@ -23,13 +23,15 @@ from jwt.algorithms import RSAAlgorithm
 
 from vocabulary_srv import create_app
 
+from testdb import new_test_db_uri
+
 
 def base_config(**overrides):
     config = {
         "TESTING": False,
         "DEBUG": False,
         "SECRET_KEY": "contract-test-secret",
-        "SQLALCHEMY_DATABASE_URI": "sqlite://",
+        "SQLALCHEMY_DATABASE_URI": new_test_db_uri(),
         "SHARED_WORKBOOKS_PATH": "tests/testdata/shared_collections",
         "SHARED_WORKBOOKS_METADATA": "tests/testdata/shared_collections_metadata.yml",
     }

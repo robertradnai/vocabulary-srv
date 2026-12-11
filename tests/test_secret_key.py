@@ -3,11 +3,13 @@ import pytest
 
 from vocabulary_srv import create_app
 
+from testdb import new_test_db_uri
+
 
 def _config(**overrides):
     config = {
         "SECRET_KEY": "",
-        "SQLALCHEMY_DATABASE_URI": "sqlite://",
+        "SQLALCHEMY_DATABASE_URI": new_test_db_uri(),
         "SHARED_WORKBOOKS_PATH": "tests/testdata/shared_collections",
         "SHARED_WORKBOOKS_METADATA": "tests/testdata/shared_collections_metadata.yml",
     }
