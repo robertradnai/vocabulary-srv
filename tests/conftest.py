@@ -1,7 +1,7 @@
 import pytest
+from fastapi.testclient import TestClient
 
 from vocabulary_srv import create_app
-from vocabulary_srv.dbrepository import init_db
 
 
 @pytest.fixture
@@ -16,17 +16,10 @@ def app_config():
 
 @pytest.fixture
 def app(app_config):
-    app = create_app(app_config)
-    with app.app_context():
-        init_db()
-    yield app
+    yield create_app(app_config)
 
 
 @pytest.fixture
 def client(app):
-    return app.test_client()
+    return TestClient(app)
 
-
-@pytest.fixture
-def runner(app):
-    return app.test_cli_runner()

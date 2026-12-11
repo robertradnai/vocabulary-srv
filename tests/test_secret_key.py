@@ -22,4 +22,4 @@ def test_empty_secret_key_is_rejected_in_production():
 
 def test_empty_secret_key_is_replaced_in_testing_mode():
     app = create_app(_config(TESTING=True))
-    assert app.config["SECRET_KEY"]
+    assert app.state.config["SECRET_KEY"]

@@ -1,76 +1,75 @@
 import os
-from typing import List
+from typing import Dict, Iterator, List
 
-from flask import Blueprint, jsonify, request, current_app, abort
+from fastapi import APIRouter, Body, Depends, HTTPException, Request
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field, StrictInt
 from vocabulary import wordlistquiz
 from vocabulary.wordlistquiz import create_quiz_round, submit_answers
 
 from .models import WordListMeta, PickQuestionsResponse, WordListEntry
 from .wordcollections import show_shared_collections
 
-from .user import login_required, load_user, get_user
-from .dbrepository import WLRepository
+from .user import User, require_user
+from .dbrepository import WLRepository, open_repository
 
-bp = Blueprint('vocabulary', __name__, url_prefix='/')
-bp.before_app_request(load_user)
-
-
-@bp.route('/shared-lists', methods=('GET',))
-def get_shared_lists():
-
-    word_list_elements: List[WordListMeta] = show_shared_collections(os.path.join(
-        current_app.instance_path, current_app.config["SHARED_WORKBOOKS_METADATA"]))
-
-    return jsonify([word_list_element.to_dict() for word_list_element
-                    in word_list_elements])
+router = APIRouter()
 
 
-@bp.route('/user-lists', methods=('GET',))
-@login_required
-def get_user_lists():
-    word_list_entries = WLRepository.get_word_list_entries(user_id=get_user().id)
-    return jsonify([entry.meta.to_dict() for entry in word_list_entries])
-    # TODO the output is not properly tested!
+class CloneRequest(BaseModel):
+    # Only a JSON integer counts: "1", 1.0 and true don't (Q199).
+    shared_list_id: StrictInt = Field(alias="sharedListId")
 
 
-def get_available_list_meta_from_id(word_list_id: int) -> WordListMeta:
-    word_list_elements = show_shared_collections(os.path.join(current_app.instance_path,
-                                                              current_app.config["SHARED_WORKBOOKS_METADATA"]))
-    for meta in word_list_elements:
+class AnswersRequest(BaseModel):
+    answers: Dict[int, bool]
+
+
+def get_repository(request: Request) -> Iterator[WLRepository]:
+    """Dependency: a repository with its own database session per request (Q195)."""
+    with open_repository(request.app.state.engine) as repository:
+        yield repository
+
+
+@router.get('/shared-lists')
+def get_shared_lists(request: Request):
+
+    word_list_elements: List[WordListMeta] = show_shared_collections(
+        request.app.state.list_metadata_path)
+
+    return [word_list_element.to_dict() for word_list_element in word_list_elements]
+
+
+@router.get('/user-lists')
+def get_user_lists(user: User = Depends(require_user),
+                   repository: WLRepository = Depends(get_repository)):
+    word_list_entries = repository.get_word_list_entries(user_id=user.id)
+    return [entry.meta.to_dict() for entry in word_list_entries]
+
+
+def get_available_list_meta_from_id(request: Request, word_list_id: int) -> WordListMeta:
+    for meta in show_shared_collections(request.app.state.list_metadata_path):
         if meta.available_word_list_id == word_list_id:
             return meta
-    abort(404)
+    raise HTTPException(status_code=404)
 
 
-def get_own_word_list(user_word_list_id: int):
+def get_own_word_list(repository: WLRepository, user: User, user_word_list_id: int):
     """The user's word list; 404 if it doesn't exist or belongs to another user."""
-    entries = WLRepository.get_word_list_entries(
-        user_word_list_id=user_word_list_id, user_id=get_user().id)
+    entries = repository.get_word_list_entries(
+        user_word_list_id=user_word_list_id, user_id=user.id)
     if not entries:
-        abort(404)
+        raise HTTPException(status_code=404)
     return entries[0].word_list
 
 
-def get_shared_list_id_from_body() -> int:
-    """`sharedListId` of a JSON body sent as `application/json`; 400 otherwise.
-
-    Only a JSON integer counts: `"1"`, `1.0` and `true` don't (bool is an int
-    in Python, hence the exact type check)."""
-    if request.mimetype != 'application/json':
-        abort(400)
-    body = request.get_json(silent=True)
-    if not isinstance(body, dict) or type(body.get('sharedListId')) is not int:
-        abort(400)
-    return body['sharedListId']
-
-
-def clone_shared_list(av_wl_id: int):
+def clone_shared_list(request: Request, repository: WLRepository, user: User, av_wl_id: int):
     """The user's list of the shared list `av_wl_id` and whether it was created
     now; an existing one is returned without creating another. 404 if the
     shared list doesn't exist."""
-    user_id = get_user().id
+    user_id = user.id
 
-    existing_wls: List[WordListEntry] = WLRepository \
+    existing_wls: List[WordListEntry] = repository \
         .get_word_list_entries(user_id=user_id,
                                available_word_list_id=av_wl_id)
 
@@ -81,30 +80,30 @@ def clone_shared_list(av_wl_id: int):
     if existing_wls:
         return existing_wls[0].meta, False
 
-    av_list_meta = get_available_list_meta_from_id(av_wl_id)
-    wl_csv_path = os.path.join(current_app.instance_path,
-                               current_app.config["SHARED_WORKBOOKS_PATH"],
-                               av_list_meta.csv_filename)
+    av_list_meta = get_available_list_meta_from_id(request, av_wl_id)
+    wl_csv_path = os.path.join(request.app.state.list_folder_path, av_list_meta.csv_filename)
     if not os.path.exists(wl_csv_path):
-        abort(404)
+        raise HTTPException(status_code=404)
 
     with open(wl_csv_path) as f:
         flashcards_csv_str = f.read()
 
-    return WLRepository.create_item(av_list_meta, flashcards_csv_str, user_id, False), True
+    return repository.create_item(av_list_meta, flashcards_csv_str, user_id, False), True
 
 
-@bp.route('/user-lists', methods=('POST',))
-@login_required
-def create_user_list():
-    user_list_meta, created = clone_shared_list(get_shared_list_id_from_body())
-    return jsonify(user_list_meta.to_dict()), 201 if created else 200
+@router.post('/user-lists')
+def create_user_list(request: Request, body: CloneRequest = Body(),
+                     user: User = Depends(require_user),
+                     repository: WLRepository = Depends(get_repository)):
+    user_list_meta, created = clone_shared_list(request, repository, user, body.shared_list_id)
+    return JSONResponse(user_list_meta.to_dict(), status_code=201 if created else 200)
 
 
-def quiz_round(user_word_list_id: int):
-    """Next quiz round of the user's list as a response; 404 for an unknown
-    or foreign list."""
-    word_list = get_own_word_list(user_word_list_id)
+@router.get('/user-lists/{id}/quiz')
+def get_quiz_round(id: int, user: User = Depends(require_user),
+                   repository: WLRepository = Depends(get_repository)):
+    """Next quiz round of the user's list; 404 for an unknown or foreign list."""
+    word_list = get_own_word_list(repository, user, id)
 
     def generate_alternatives(word_list):
         alternatives = []
@@ -115,41 +114,26 @@ def quiz_round(user_word_list_id: int):
     quiz_entries = create_quiz_round(word_list, "", generate_alternatives(word_list))
     learning_progress = wordlistquiz.get_learning_progress(word_list)
 
-    return jsonify(PickQuestionsResponse(quiz_list=quiz_entries,
-                                         learning_progress=learning_progress).to_dict())
+    return PickQuestionsResponse(quiz_list=quiz_entries,
+                                 learning_progress=learning_progress).to_dict()
 
 
-@bp.route('/user-lists/<int:id>/quiz', methods=('GET',))
-@login_required
-def get_quiz_round(id: int):
-    return quiz_round(id)
+@router.post('/user-lists/{id}/answers')
+def post_answers(id: int, body: AnswersRequest = Body(),
+                 user: User = Depends(require_user),
+                 repository: WLRepository = Depends(get_repository)):
+    """Record the answers for the user's list; 422 for an unknown row key, 404
+    for an unknown or foreign list. Nothing is recorded unless all answers are
+    valid."""
+    word_list = get_own_word_list(repository, user, id)
 
+    # Reject the whole request before anything is recorded (Q200).
+    if not all(row_key in word_list.flashcards for row_key in body.answers):
+        raise HTTPException(status_code=422)
 
-def record_answers(user_word_list_id: int):
-    """Record the answers of the JSON body for the user's list; 400 for a
-    missing or invalid body or an unknown row key, 404 for an unknown or
-    foreign list. Nothing is recorded unless all answers are valid."""
-    try:
-        answers = {int(k): v for k, v in request.get_json(silent=True)["answers"].items()}
-    except (KeyError, TypeError, ValueError, AttributeError):
-        abort(400)
-
-    word_list = get_own_word_list(user_word_list_id)
-
-    # Reject the whole request before anything is recorded.
-    if not all(row_key in word_list.flashcards for row_key in answers):
-        abort(400)
-
-    word_list_updated = submit_answers(word_list, answers)
+    word_list_updated = submit_answers(word_list, body.answers)
     learning_progress = wordlistquiz.get_learning_progress(word_list_updated)
 
-    WLRepository.update_learning_progress(
-        user_word_list_id, get_user().id, word_list_updated)
+    repository.update_learning_progress(id, user.id, word_list_updated)
 
-    return jsonify({"learningProgress": learning_progress})
-
-
-@bp.route('/user-lists/<int:id>/answers', methods=('POST',))
-@login_required
-def post_answers(id: int):
-    return record_answers(id)
+    return {"learningProgress": learning_progress}

@@ -1,15 +1,15 @@
 import json
+import logging
 import threading
 import time
 import urllib.request
 from typing import Optional
 
-from flask import request, current_app, g, Response, Blueprint, jsonify
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 import jwt
 from jwt.algorithms import RSAAlgorithm
 import uuid
 import datetime
-import functools
 
 COGNITO_ALGORITHM = "RS256"  # fixed per issuer, never taken from the token
 GUEST_ISSUER = "vocabulary-srv"
@@ -18,21 +18,23 @@ GUEST_PREFIX = "guest:"
 GUEST_TOKEN_LIFETIME = datetime.timedelta(hours=3)
 KEY_REFRESH_INTERVAL_SECONDS = 5 * 60
 
-bp = Blueprint('auth', __name__, url_prefix='/auth')
+logger = logging.getLogger(__name__)
+
+router = APIRouter(prefix='/auth')
 
 
-@bp.record_once
-def _create_cognito_keys(state):
+def init_app(app: FastAPI):
     """Create the key cache once per app, before any request thread exists."""
-    config = state.app.config
+    config = app.state.config
     issuer = config.get("AWS_COGNITO_ISSUER")
+    app.state.cognito_keys = None
     if issuer:
         url = config.get("AWS_COGNITO_JWKS_URL") or f"{issuer}/.well-known/jwks.json"
-        state.app.extensions["cognito_keys"] = CognitoKeys(url)
+        app.state.cognito_keys = CognitoKeys(url)
 
 
-@bp.route('/register-guest', methods=('POST',))
-def register_guest():
+@router.post('/register-guest')
+def register_guest(request: Request):
     now = datetime.datetime.now(datetime.timezone.utc)
     claims = {
         "iss": GUEST_ISSUER,
@@ -40,8 +42,8 @@ def register_guest():
         "iat": now,
         "exp": now + GUEST_TOKEN_LIFETIME,
     }
-    token = jwt.encode(claims, current_app.config["SECRET_KEY"], algorithm=GUEST_ALGORITHM)
-    return jsonify({"token": token})
+    token = jwt.encode(claims, request.app.state.config["SECRET_KEY"], algorithm=GUEST_ALGORITHM)
+    return {"token": token}
 
 
 class User:
@@ -51,14 +53,6 @@ class User:
     @property
     def id(self) -> str:
         return self._id
-
-
-def get_user() -> Optional[User]:
-    return g.user
-
-
-def set_user(user: Optional[User]):
-    g.user = user
 
 
 class KeysUnavailable(Exception):
@@ -105,30 +99,44 @@ class CognitoKeys:
             return {jwk["kid"]: RSAAlgorithm.from_jwk(json.dumps(jwk))
                     for jwk in jwks["keys"] if jwk.get("kty") == "RSA" and jwk.get("kid")}
         except Exception as e:
-            current_app.logger.warning(f"Can't load the Cognito keys from {self._url}: {e}")
+            logger.warning(f"Can't load the Cognito keys from {self._url}: {e}")
             raise KeysUnavailable() from e
 
 
-def load_user():
-    g.keys_unavailable = False
+def require_user(request: Request) -> User:
+    """Dependency of the "auth" endpoints: the user of the request's token;
+    401 without a valid one, 503 if the Cognito keys can't be loaded.
+
+    A sync function, so that FastAPI runs it in its thread pool: a key
+    download blocks for up to 10 s (Q198)."""
     authorization: Optional[str] = request.headers.get("Authorization")
-    set_user(None if authorization is None else load_bearer_user(authorization))
+    if authorization is None:
+        raise HTTPException(status_code=401)
+    try:
+        user = load_bearer_user(authorization, request.app.state.config,
+                                request.app.state.cognito_keys)
+    except KeysUnavailable:
+        raise HTTPException(status_code=503)
+    if user is None:
+        raise HTTPException(status_code=401)
+    return user
 
 
-def _trusted_issuers() -> dict:
-    """The table of trusted issuers: `iss` -> function that checks a token of
-    that issuer and returns its User (or None)."""
+def _trusted_issuers(config: dict) -> dict:
+    """The table of trusted issuers: `iss` -> function(token, config, keys)
+    that checks a token of that issuer and returns its User (or None)."""
     issuers = {GUEST_ISSUER: _guest_user}
-    cognito_issuer = current_app.config.get("AWS_COGNITO_ISSUER")
+    cognito_issuer = config.get("AWS_COGNITO_ISSUER")
     if cognito_issuer:
         issuers.setdefault(cognito_issuer, _cognito_user)
     return issuers
 
 
-def load_bearer_user(authorization_header: str) -> Optional[User]:
+def load_bearer_user(authorization_header: str, config: dict,
+                     cognito_keys: Optional[CognitoKeys]) -> Optional[User]:
     """The user of a token from a trusted issuer, or None (anonymous) if the
-    token isn't a valid one. Sets g.keys_unavailable if Cognito keys couldn't
-    be loaded."""
+    token isn't a valid one. Raises KeysUnavailable if the Cognito keys
+    couldn't be loaded."""
 
     scheme, _, token = authorization_header.partition(" ")
     if scheme != "Bearer":
@@ -139,19 +147,16 @@ def load_bearer_user(authorization_header: str) -> Optional[User]:
         # signature is checked by the issuer's function before anything else
         # is trusted.
         issuer = jwt.decode(token, options={"verify_signature": False}).get("iss")
-        check = _trusted_issuers().get(issuer) if isinstance(issuer, str) else None
+        check = _trusted_issuers(config).get(issuer) if isinstance(issuer, str) else None
         if check is None:
             return None
-        return check(token)
-    except KeysUnavailable:
-        g.keys_unavailable = True
-        return None
+        return check(token, config, cognito_keys)
     except (jwt.PyJWTError, AttributeError):
         return None
 
 
-def _guest_user(token: str) -> Optional[User]:
-    claims = jwt.decode(token, current_app.config["SECRET_KEY"],
+def _guest_user(token: str, config: dict, cognito_keys) -> Optional[User]:
+    claims = jwt.decode(token, config["SECRET_KEY"],
                         algorithms=[GUEST_ALGORITHM], issuer=GUEST_ISSUER,
                         options={"require": ["exp", "iss", "sub"]})
     subject = claims["sub"]
@@ -160,8 +165,7 @@ def _guest_user(token: str) -> Optional[User]:
     return User(user_id=subject)
 
 
-def _cognito_user(token: str) -> Optional[User]:
-    keys: CognitoKeys = current_app.extensions["cognito_keys"]
+def _cognito_user(token: str, config: dict, keys: CognitoKeys) -> Optional[User]:
     header = jwt.get_unverified_header(token)
     if header.get("alg") != COGNITO_ALGORITHM or not header.get("kid"):
         return None
@@ -169,10 +173,10 @@ def _cognito_user(token: str) -> Optional[User]:
     if key is None:
         return None
     claims = jwt.decode(token, key, algorithms=[COGNITO_ALGORITHM],
-                        issuer=current_app.config["AWS_COGNITO_ISSUER"],
+                        issuer=config["AWS_COGNITO_ISSUER"],
                         options={"require": ["exp"]})
 
-    client_id = current_app.config.get("AWS_COGNITO_USER_POOL_CLIENT_ID")
+    client_id = config.get("AWS_COGNITO_USER_POOL_CLIENT_ID")
     username = claims.get("username")
     if (claims.get("token_use") != "access" or not client_id
             or claims.get("client_id") != client_id
@@ -181,24 +185,6 @@ def _cognito_user(token: str) -> Optional[User]:
     return User(user_id=username)
 
 
-def login_required(view):
-    """Make sure that the user identity object is accessible
-    by the wrapped function."""
-
-    @functools.wraps(view)
-    def wrapped_view(**kwargs):
-        # TODO create a generic user object
-        #assert type(get_user()) is User
-
-        if get_user() is None:
-            return Response(status=503 if g.get("keys_unavailable") else 401)
-        else:
-            return view(**kwargs)
-
-    return wrapped_view
-
-
-@bp.route("/profile", methods=("GET",))
-@login_required
-def user_profile():
-    return jsonify({"username": get_user().id})
+@router.get("/profile")
+def user_profile(user: User = Depends(require_user)):
+    return {"username": user.id}

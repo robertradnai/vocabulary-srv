@@ -16,12 +16,12 @@ import uuid
 
 import jwt
 import pytest
+from fastapi.testclient import TestClient
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from jwt.algorithms import RSAAlgorithm
 
 from vocabulary_srv import create_app
-from vocabulary_srv.dbrepository import init_db
 
 
 def base_config(**overrides):
@@ -48,10 +48,7 @@ def make_app(cognito):
     """Create an app from base_config(**overrides) plus the Cognito test keys
     (so that `auth(name)` tokens are accepted) with freshly created tables."""
     def _make(**overrides):
-        app = create_app(cognito_config(cognito, **overrides))
-        with app.app_context():
-            init_db()
-        return app
+        return create_app(cognito_config(cognito, **overrides))
     return _make
 
 
@@ -62,7 +59,7 @@ def app(make_app):
 
 @pytest.fixture
 def client(app):
-    return app.test_client()
+    return TestClient(app)
 
 
 @pytest.fixture
@@ -185,10 +182,7 @@ def make_cognito_app(cognito, jwks_reads):
     """Create an app configured with the Cognito test keys, with fresh tables.
     Depends on jwks_reads so that the read spy is in place before the app exists."""
     def _make(**overrides):
-        app = create_app(cognito_config(cognito, **overrides))
-        with app.app_context():
-            init_db()
-        return app
+        return create_app(cognito_config(cognito, **overrides))
     return _make
 
 
@@ -199,7 +193,7 @@ def cognito_app(make_cognito_app):
 
 @pytest.fixture
 def cognito_client(cognito_app):
-    return cognito_app.test_client()
+    return TestClient(cognito_app)
 
 
 @pytest.fixture
@@ -273,7 +267,7 @@ def register_guest():
     def _register(client):
         response = client.post("/auth/register-guest")
         assert response.status_code == 200
-        token = response.json["token"]
+        token = response.json()["token"]
         assert isinstance(token, str) and token
         return token
     return _register

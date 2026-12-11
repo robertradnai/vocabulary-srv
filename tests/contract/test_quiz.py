@@ -17,12 +17,12 @@ def alice_user_list(client, auth):
     """userWordListId of alice's user list of list 1, created with `POST /user-lists`."""
     response = client.post("/user-lists", headers=auth("alice"), json={"sharedListId": 1})
     assert response.status_code == 201
-    return response.json["userWordListId"]
+    return response.json()["userWordListId"]
 
 
 def _progress(client, auth, list_id):
     """alice's `progress` of the given list, from `GET /user-lists`."""
-    lists = client.get("/user-lists", headers=auth("alice")).json
+    lists = client.get("/user-lists", headers=auth("alice")).json()
     return next(e for e in lists if e["userWordListId"] == list_id)["progress"]
 
 
@@ -50,7 +50,7 @@ def test_srv_quiz_1(client, auth, alice_user_list):
     """200, `quizList` with 10 entries (5 flashcards, then 5 questions, as in the lib's LIB-QUIZ-1), `learningProgress` 0.0"""
     response = client.get(f"/user-lists/{alice_user_list}/quiz", headers=auth("alice"))
     assert response.status_code == 200
-    _assert_first_round(response.json)
+    _assert_first_round(response.json())
 
 
 def test_srv_quiz_3(client, auth, alice_user_list):
@@ -58,7 +58,7 @@ def test_srv_quiz_3(client, auth, alice_user_list):
     lang1_expressions = {row[0] for row in _list1_rows()}
     response = client.get(f"/user-lists/{alice_user_list}/quiz", headers=auth("alice"))
     assert response.status_code == 200
-    questions = [entry["question"] for entry in response.json["quizList"] if entry["question"]]
+    questions = [entry["question"] for entry in response.json()["quizList"] if entry["question"]]
     assert questions
     for question in questions:
         assert question["options"]
@@ -72,13 +72,13 @@ def test_srv_quiz_4(client, auth, alice_user_list):
     response = client.post(f"/user-lists/{alice_user_list}/answers",
                            headers=auth("alice"), json={"answers": {"0": True, "1": True}})
     assert response.status_code == 200
-    assert response.json["learningProgress"] == pytest.approx(expected)
+    assert response.json()["learningProgress"] == pytest.approx(expected)
 
     assert _progress(client, auth, alice_user_list) == pytest.approx(expected)
 
     next_round = client.get(f"/user-lists/{alice_user_list}/quiz", headers=auth("alice"))
     assert next_round.status_code == 200
-    assert next_round.json["learningProgress"] == pytest.approx(expected)
+    assert next_round.json()["learningProgress"] == pytest.approx(expected)
 
 
 def test_srv_quiz_5(client, auth, alice_user_list):

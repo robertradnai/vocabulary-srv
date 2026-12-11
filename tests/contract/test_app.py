@@ -5,6 +5,7 @@ import sqlite3
 from pathlib import Path
 
 import pytest
+from fastapi.routing import iter_route_contexts
 from fastapi.testclient import TestClient
 
 from conftest import cognito_config
@@ -18,8 +19,8 @@ def test_srv_app_1(client):
     """200, JSON `{}`"""
     response = client.get("/info")
     assert response.status_code == 200
-    assert response.is_json
-    assert response.json == {}
+    assert response.headers["content-type"] == "application/json"
+    assert response.json() == {}
 
 
 def test_srv_app_2(client):
@@ -100,24 +101,24 @@ def test_srv_app_11(make_app, cognito, auth, tmp_path):
     """alice's user list and its progress are unchanged (Q189)"""
     db_uri = f"sqlite:///{tmp_path / 'contract.db'}"
     # Setup: the first app, with tables, in which alice clones list 1 and answers once.
-    client = make_app(SQLALCHEMY_DATABASE_URI=db_uri).test_client()
+    client = TestClient(make_app(SQLALCHEMY_DATABASE_URI=db_uri))
     cloned = client.post("/user-lists", headers=auth("alice"), json={"sharedListId": 1})
     assert cloned.status_code == 201
-    list_id = cloned.json["userWordListId"]
+    list_id = cloned.json()["userWordListId"]
     assert client.post(f"/user-lists/{list_id}/answers", headers=auth("alice"),
                        json={"answers": {"0": True}}).status_code == 200
     before = client.get("/user-lists", headers=auth("alice"))
     assert before.status_code == 200
-    assert [entry["userWordListId"] for entry in before.json] == [list_id]
+    assert [entry["userWordListId"] for entry in before.json()] == [list_id]
     # The answer must be visible, so that losing it would be caught.
-    assert before.json[0]["progress"] > 0
+    assert before.json()[0]["progress"] > 0
 
     # The app is created again with the same database.
     again = create_app(cognito_config(cognito, SQLALCHEMY_DATABASE_URI=db_uri))
 
-    after = again.test_client().get("/user-lists", headers=auth("alice"))
+    after = TestClient(again).get("/user-lists", headers=auth("alice"))
     assert after.status_code == 200
-    assert after.json == before.json
+    assert after.json() == before.json()
 
 
 # FastAPI's documentation pages are not checked (Q188).
@@ -129,7 +130,9 @@ def _app_routes(app):
     A route without HTTP methods (e.g. a mount) is listed with method "*",
     so that it can't match a table row."""
     routes = set()
-    for route in app.routes:
+    # FastAPI 0.16x keeps an included router as one entry of app.routes;
+    # iter_route_contexts yields its routes with their full paths.
+    for route in iter_route_contexts(app.routes):
         if route.path in DOCUMENTATION_PATHS:
             continue
         # Starlette path convertors ("{id:int}") are written "{id}" in the table.
@@ -184,7 +187,7 @@ def test_srv_app_9(app):
 def test_srv_app_10(make_app):
     """the app starts; 200 with a token"""
     app = make_app(DEBUG=True, TESTING=False, SECRET_KEY=None)
-    response = app.test_client().post("/auth/register-guest")
+    response = TestClient(app).post("/auth/register-guest")
     assert response.status_code == 200
-    token = response.json["token"]
+    token = response.json()["token"]
     assert isinstance(token, str) and token

@@ -5,7 +5,7 @@ def test_srv_cat_1(client):
     """200, 2 entries in file order; entry 1 has `availableWordListId` 1, `wordListDisplayName` "Short list for testing", `lang1` Finnish, `lang2` English, `csvFilename` `testdict_shorttest.csv`, `isAddedToUserWordLists` false, `userWordListId` null"""
     response = client.get("/shared-lists")
     assert response.status_code == 200
-    lists = response.json
+    lists = response.json()
     assert len(lists) == 2
     assert [entry["availableWordListId"] for entry in lists] == [1, 2]
     first = lists[0]

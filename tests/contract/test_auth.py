@@ -2,6 +2,7 @@
 import time
 
 import jwt
+from fastapi.testclient import TestClient
 
 from conftest import COGNITO_ISSUER, COGNITO_KID
 from test_quiz import _assert_first_round
@@ -20,7 +21,7 @@ def test_srv_auth_2(cognito_client, cognito, bearer):
     """200, `{"username": "alice"}`"""
     response = cognito_client.get("/auth/profile", headers=bearer(cognito.token("alice")))
     assert response.status_code == 200
-    assert response.json == {"username": "alice"}
+    assert response.json() == {"username": "alice"}
 
 
 def test_srv_auth_3(cognito_client, cognito, bearer):
@@ -50,10 +51,10 @@ def test_srv_auth_5(client, register_guest, bearer):
     token = register_guest(client)
     profile = client.get("/auth/profile", headers=bearer(token))
     assert profile.status_code == 200
-    assert profile.json["username"].startswith("guest:")
+    assert profile.json()["username"].startswith("guest:")
     lists = client.get("/user-lists", headers=bearer(token))
     assert lists.status_code == 200
-    assert lists.json == []
+    assert lists.json() == []
 
 
 def test_srv_auth_6(client, register_guest):
@@ -79,7 +80,7 @@ def test_srv_auth_8(cognito_client):
 def test_srv_auth_9(make_cognito_app, cognito, bearer, tmp_path):
     """503"""
     missing = (tmp_path / "does-not-exist" / "jwks.json").as_uri()
-    client = make_cognito_app(AWS_COGNITO_JWKS_URL=missing).test_client()
+    client = TestClient(make_cognito_app(AWS_COGNITO_JWKS_URL=missing))
     response = client.get("/user-lists", headers=bearer(cognito.token("alice")))
     assert response.status_code == 503
 
@@ -103,7 +104,7 @@ def test_srv_auth_10(cognito_client, cognito, bearer, jwks_reads):
 
 def test_srv_auth_11(make_cognito_app, cognito, bearer):
     """401"""
-    client = make_cognito_app(AWS_COGNITO_ISSUER=None).test_client()
+    client = TestClient(make_cognito_app(AWS_COGNITO_ISSUER=None))
     response = client.get("/user-lists", headers=bearer(cognito.token("alice")))
     assert response.status_code == 401
 
@@ -140,10 +141,10 @@ def test_srv_auth_15(client, register_guest, bearer):
     headers = bearer(register_guest(client))
     created = client.post("/user-lists", headers=headers, json={"sharedListId": 1})
     assert created.status_code == 201
-    list_id = created.json["userWordListId"]
+    list_id = created.json()["userWordListId"]
     response = client.get(f"/user-lists/{list_id}/quiz", headers=headers)
     assert response.status_code == 200
-    _assert_first_round(response.json)
+    _assert_first_round(response.json())
 
 
 def test_srv_auth_16(client, register_guest, auth, bearer):
@@ -157,10 +158,10 @@ def test_srv_auth_16(client, register_guest, auth, bearer):
 
     second = client.get("/user-lists", headers=second_guest)
     assert second.status_code == 200
-    assert second.json == []
+    assert second.json() == []
     alice = client.get("/user-lists", headers=auth("alice"))
     assert alice.status_code == 200
-    assert [entry["availableWordListId"] for entry in alice.json] == [2]
+    assert [entry["availableWordListId"] for entry in alice.json()] == [2]
 
 
 def test_srv_auth_17(client, guest_token, cognito, bearer):

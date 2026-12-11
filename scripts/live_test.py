@@ -1,6 +1,9 @@
-from vocabulary_srv import create_app
 import os
 import shutil
+
+import uvicorn
+
+from vocabulary_srv import create_app
 
 scripts_dir = os.path.dirname(__file__)
 
@@ -11,10 +14,7 @@ shutil.copy(os.path.join(scripts_dir, "testconfig.py"),
             os.path.join(scripts_dir, "..", "instance", "config.py"))
 
 os.chdir(os.path.join(scripts_dir, "..", "instance"))
-os.environ["FLASK_DEBUG"] = "1"  # Flask 2.3+ ignores FLASK_ENV
 app = create_app()
 
-# Running the app
-app.run(use_reloader=False) 
-# TODO Find a better fix: app doesn't start with reloader
-# when called with make
+# Running the app (no reloader: the app object is created here, not imported by uvicorn)
+uvicorn.run(app, host="127.0.0.1", port=5000)

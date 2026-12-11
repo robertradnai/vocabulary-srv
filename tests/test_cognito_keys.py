@@ -1,7 +1,6 @@
 import json
 
 import pytest
-from flask import Flask
 from cryptography.hazmat.primitives.asymmetric import rsa
 from jwt.algorithms import RSAAlgorithm
 
@@ -32,13 +31,7 @@ def key_file(tmp_path):
     return publish
 
 
-@pytest.fixture
-def in_app():
-    with Flask(__name__).app_context():
-        yield
-
-
-def test_unknown_key_id_downloads_at_most_once_per_interval(in_app, key_file):
+def test_unknown_key_id_downloads_at_most_once_per_interval(key_file):
     clock = Clock()
     keys = CognitoKeys(key_file("a"), refresh_interval=300, clock=clock)
     assert keys.get("a") is not None
@@ -52,7 +45,7 @@ def test_unknown_key_id_downloads_at_most_once_per_interval(in_app, key_file):
     assert keys.get("c") is not None
 
 
-def test_failed_first_download_is_retried(in_app, key_file):
+def test_failed_first_download_is_retried(key_file):
     url = key_file("a")
     key_file.path.unlink()
     keys = CognitoKeys(url)
@@ -62,7 +55,7 @@ def test_failed_first_download_is_retried(in_app, key_file):
     assert keys.get("a") is not None
 
 
-def test_entry_without_kid_is_skipped(key_file, in_app):
+def test_entry_without_kid_is_skipped(key_file):
     url = key_file("a", "b")
     data = json.loads(key_file.path.read_text(encoding="utf-8"))
     del data["keys"][0]["kid"]

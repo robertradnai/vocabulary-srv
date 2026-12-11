@@ -9,6 +9,5 @@ RUN pip install -r requirements.txt
 COPY vocabulary_srv ./vocabulary_srv
 COPY tmp/vocabulary ./vocabulary
 
-ENV FLASK_APP="vocabulary_srv:create_app()"
-
-CMD gunicorn -w 4 -b 0.0.0.0:$PORT "$FLASK_APP"
+# exec: uvicorn replaces the shell and gets the container's stop signal.
+CMD ["sh", "-c", "exec uvicorn --factory vocabulary_srv:create_app --workers 4 --host 0.0.0.0 --port \"$PORT\""]
